@@ -1,0 +1,68 @@
+/* ==========================================================================
+   GREY BUFFER V2 · SCENE x DERIVATIVE TREE CYBERNETIC PANEL
+   Matte neutral slate · High density without clutter · Zero flashy motion
+   ========================================================================== */
+:root {
+  --bg-canvas: #f1f5f9;
+  --bg-panel: #ffffff;
+  --bg-subtle: #f8fafc;
+  --border-crisp: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.btn-tactile {
+  transition: transform 0.06s ease, background-color 0.12s ease, border-color 0.12s ease;
+  user-select: none;
+}
+.btn-tactile:active {
+  transform: translateY(1px);
+}
+
+.row-state-0 { background-color: #ffffff; }
+.row-state-1 { background-color: #f8fafc; opacity: 0.78; }
+.row-state-2 { background-color: #fffbeb; }
+.row-state-3 { background-color: #fef2f2; }
+
+.tree-card-done {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+}
+.tree-card-issue {
+  background-color: #ffffff;
+  border-color: #f59e0b;
+}
+.tree-card-blind {
+  background-color: #ffffff;
+  border-color: #ef4444;
+}
+.tree-card-normal {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}

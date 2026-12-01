@@ -1,1 +1,49 @@
-# redesigned-couscous
+# Redesigned-Couscous · 四六级 & 托福「12大场景 × 派生树」控制论快筛台
+
+> **在线试玩地址（开启 Pages 后生效）**：`https://aranlau.github.io/Redesigned-Couscous/`
+
+> **数据源对齐 [mahavivo/english-wordlists](https://github.com/mahavivo/english-wordlists/tree/master) · 12 大场景分章 · 135 棵完整词根派生树 · 12–15 词微批次实战篮 · 跨考纲共享账本**
+
+一套把「全量考纲主数据对账」与「每日 30 分钟 `@gmw` 场景语境消化」彻底闭环的零后端静态 Web 工具。
+
+## 核心架构升级（V2）
+
+1. **四级梯度词库 + 跨考纲共享掌握账本**
+   - 直接对接 [mahavivo/english-wordlists](https://github.com/mahavivo/english-wordlists/tree/master) 四套核心词单：
+     - `Lv.1`：`CET4_edited.txt`（四级考纲全集）
+     - `Lv.2`：`CET6_edited.txt`（六级考纲全集，支持一键开启**「仅看六级净增词」**自动过滤四级重叠词）
+     - `Lv.3`：`TOEFL.txt`（托福考纲全集，支持一键开启**「仅看托福净增词」**）
+     - `Lv.4`：`TOEFL_delete_CET4+6.txt`（作者原版剔除四六级重叠词后的**纯托福核心攻关词单**）
+   - **一次确权，终身免审**：底层掌握状态按单词小写键入跨词库共享账本——在四级里点过 `🔘稳了` 的词，切到六级或托福时自动标为已掌握。
+2. **12 大场景分章 × 完整派生树（拒绝两张皮，拒绝碎裂词根）**
+   - **L1 场景大章（Ch01–Ch12）**：前 3 章先排本命高共鸣场景（系统与控制调节 / 规则与权力博弈 / 感知与情绪缓冲），后 9 章覆盖学术论证、因果趋势、度量核验、商业配置、工程物理、科研实验、社会协同、自然生态与高频熟词僻义底座。
+   - **L2 保派生树完整**：135 个拉丁/希腊核心词根各自完整归入唯一主场景章（同时自动折叠常规英语同源词族，如 `govern / government / governor`），认识词根即可点树头 **`🔘 整树稳了`** 一键放行整串同根词；无法拆词根的原生短词自动聚为每组 8 词的**场景微簇**。
+3. **内置每日 30 分钟三步使用方案（SOP 焊死在顶栏）**
+   - **① 扫树快筛（5 分钟）** → **② 点「🎯 从本章盲区抽 12–15 词入篮」复制场景陪聊指令（20 分钟 `@gmw` 对话）** → **③ 回看板点「✅ 本篮已消化 · 一键批量转稳」（10 秒销账）**。
+
+## 推送到 GitHub（自动烘焙全量词库上线）
+
+解压后在终端执行：
+
+```bash
+cd Redesigned-Couscous
+git init
+git add .
+git commit -m "feat: v2 scene x intact derivative trees + mahavivo 4-tier decks"
+git branch -M main
+git remote add origin https://github.com/AranLau/Redesigned-Couscous.git
+git push -u origin main
+```
+
+接着在 GitHub 仓库进入 **Settings → Pages**，在 **Build and deployment → Source** 选择 **Deploy from a branch**，分支选 **`main`**、目录选 **`/ (root)`**，点 **Save**。全量词库已在构建时静态烘焙进 `assets/seed_data.js`（7,810 个去重考纲词，零后端、零 XHR），所以半分钟内 `https://aranlau.github.io/Redesigned-Couscous/` 即可直接访问，无需任何 Actions 工作流。
+
+如果你在本地电脑想把词表刷新到 mahavivo 上游最新版本，只需运行（零 `pip` 依赖）：
+
+```bash
+python3 scripts/build_mahavivo_packs.py --fetch
+```
+
+## 致谢与协议
+
+- 词表数据源参考：[mahavivo/english-wordlists](https://github.com/mahavivo/english-wordlists/tree/master)
+- 代码开源协议：MIT License

@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CET-4 / CET-6 / TOEFL 场景×派生树控制论快筛台</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body class="min-h-screen flex flex-col selection:bg-slate-200 selection:text-slate-900">
+
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+  <!-- ==========================================================================
+       STICKY HEADER: 4-LEVEL DIFFICULTY DECK SWITCHER + GLOBAL TELEMETRY
+       ========================================================================== -->
+  <header class="bg-white border-b border-slate-300 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+      <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-slate-800"></span>
+          <h1 class="text-base font-bold tracking-tight text-slate-900 mr-1">
+            Cybernetic Vocab Triage
+          </h1>
+
+          <select
+            id="deck-selector"
+            onchange="handleDeckSelectChange(event)"
+            aria-label="选择难度词库"
+            class="font-mono-tech text-xs px-2.5 py-1.5 rounded bg-slate-100 border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:border-slate-700 cursor-pointer"
+          >
+            <option value="cet4">📗 Lv.1 四级考纲全集 (CET4_edited.txt)</option>
+            <option value="cet6">📘 Lv.2 六级考纲进阶 (CET6_edited.txt)</option>
+            <option value="toefl">📙 Lv.3 托福考纲全集 (TOEFL.txt)</option>
+            <option value="toefl_pure">🔥 Lv.4 纯托福核心攻关 (TOEFL_delete_CET4+6.txt)</option>
+          </select>
+
+          <button id="btn-delta-toggle" onclick="toggleDeltaOnly()" class="hidden btn-tactile text-xs px-2.5 py-1 rounded border">
+            ✨ 仅看本级净增词
+          </button>
+
+          <button id="source-status-badge" onclick="scrollToMahavivoDock()" class="btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700">
+            加载词库中...
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 font-mono-tech text-xs">
+          <div class="px-2.5 py-1 rounded bg-slate-100 border border-slate-300 text-slate-800 font-medium">
+            已确权 <span id="stat-verified" class="font-bold text-slate-950">0</span> / <span id="stat-total">0</span>
+          </div>
+          <div class="px-2 py-1 rounded bg-slate-50 border border-slate-300 text-slate-700">
+            🔘稳 <span id="stat-safe" class="font-semibold text-emerald-700">0</span>
+          </div>
+          <div class="px-2 py-1 rounded bg-amber-50 border border-amber-300 text-amber-800">
+            🟡夹 <span id="stat-fuzzy" class="font-semibold">0</span>
+          </div>
+          <div class="px-2 py-1 rounded bg-red-50 border border-red-300 text-red-800">
+            🔴盲 <span id="stat-blind" class="font-semibold">0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==========================================================================
+       3-STEP DAILY SOP BAR & COLLAPSIBLE MICRO-BATCH ACTION BASKET (12–15 WORDS)
+       ========================================================================== -->
+  <section class="bg-slate-800 text-slate-100 border-b border-slate-700">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <div class="text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="font-mono-tech px-2 py-0.5 rounded bg-slate-700 text-slate-200 font-semibold">每日30min使用方案</span>
+        <span><strong>① 扫树快筛</strong>：认识词根直接点「🔘整树稳了」，卡壳词点 🟡/🔴</span>
+        <span class="text-slate-500">→</span>
+        <span><strong>② 定额抽篮</strong>：抽 12–15 个同场景盲区词复制去 @gmw 陪聊</span>
+        <span class="text-slate-500">→</span>
+        <span><strong>③ 一键销账</strong>：聊熟切回点「本篮转稳」</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button
+          onclick="drawSmartDailyBasket()"
+          class="btn-tactile px-3 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950"
+        >
+          🎯 从本章盲区抽 12–15 词入篮
+        </button>
+        <button
+          onclick="toggleBasketDrawer()"
+          class="btn-tactile px-3 py-1.5 rounded text-xs font-medium bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 flex items-center gap-1.5"
+        >
+          <span>🧺 今日实战篮</span>
+          <span id="basket-count-badge" class="font-mono-tech px-1.5 py-0.2 rounded bg-slate-900 text-amber-300 font-bold">0</span>
+        </button>
+        <button
+          onclick="toggleAffixDrawer()"
+          class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 border border-slate-600"
+        >
+          📖 Ch00 词缀算子表
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible Daily 12-15 Word Action Basket Drawer -->
+    <div id="daily-basket-drawer" class="hidden bg-slate-100 text-slate-900 border-t border-slate-300">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">🧺 今日微批次实战篮（目标 12–15 词 · 同场景成串消化）</h2>
+            <p class="text-xs text-slate-600">先复制右侧指令去对话框或 NotebookLM 轻松混聊 20 分钟，消化完毕后点击「✅ 本篮已消化」一键全部转稳销账。</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyBasketPrompt()" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">
+              📋 复制 @gmw 场景陪聊包
+            </button>
+            <button onclick="completeDailyBasketBatch()" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-600">
+              ✅ 本篮已消化 · 一键批量转稳
+            </button>
+            <button onclick="clearDailyBasket()" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-600 hover:bg-slate-200">
+              清空
+            </button>
+          </div>
+        </div>
+
+        <div id="basket-word-chips" class="flex flex-wrap gap-1.5"></div>
+
+        <textarea
+          id="basket-prompt-textarea"
+          readonly
+          rows="7"
+          class="w-full font-mono-tech text-xs p-3 rounded bg-white border border-slate-300 text-slate-800 focus:outline-none leading-relaxed"
+        ></textarea>
+      </div>
+    </div>
+
+    <!-- Collapsible Chapter 00 36 Affix Operators Reference Drawer -->
+    <div id="affix-cheat-drawer" class="hidden bg-white text-slate-900 border-t border-slate-300">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-900">📖 Chapter 00｜36 个高频词缀算子速查表（方向 / 否定 / 词性转换）</h2>
+          <button onclick="toggleAffixDrawer()" class="text-xs font-mono-tech text-slate-500 hover:text-slate-800">[关闭 ×]</button>
+        </div>
+        <div class="max-h-64 overflow-y-auto border border-slate-200 rounded">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 text-slate-700 sticky top-0">
+              <tr>
+                <th class="py-1.5 px-2.5">类别</th>
+                <th class="py-1.5 px-2.5">算子</th>
+                <th class="py-1.5 px-2.5">核心语义变换</th>
+                <th class="py-1.5 px-2.5">典型派生示例</th>
+              </tr>
+            </thead>
+            <tbody>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">re-</td><td class="py-1.5 px-2.5 text-slate-700">向后；再次 (back, again)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">retract (撤回), rebuild (重建), reflect (反射/反思)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">pre-</td><td class="py-1.5 px-2.5 text-slate-700">在前；预先 (before)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">predict (预测), preliminary (初步的), prevent (预防)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">pro-</td><td class="py-1.5 px-2.5 text-slate-700">向前；赞成 (forward, forth)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">promote (促进/晋升), prospect (前景), propel (推进)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">sub- (suc-/sup-)</td><td class="py-1.5 px-2.5 text-slate-700">在下；次级 (under, below)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">submit (提交/屈服), subtract (减去), suppress (压制)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">super- / sur-</td><td class="py-1.5 px-2.5 text-slate-700">在上；超越 (above, over)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">supervise (监督), surpass (超越), surplus (盈余)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">trans-</td><td class="py-1.5 px-2.5 text-slate-700">跨越；转换 (across, beyond)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">transform (转换), transmit (传输), transcend (超越)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">inter-</td><td class="py-1.5 px-2.5 text-slate-700">在…之间；相互 (between, among)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">interfere (干扰), interact (交互), interval (间隔)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">ex- / e-</td><td class="py-1.5 px-2.5 text-slate-700">向外；前任 (out, out of)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">extract (提取), exclude (排除), emit (发射/散发)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">in- / im- (向内)</td><td class="py-1.5 px-2.5 text-slate-700">向内；进入 (in, into)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">inspect (检查), import (进口/导入), impose (强加)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">ad- (ac-/ap-/at-)</td><td class="py-1.5 px-2.5 text-slate-700">朝向；加强 (to, toward)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">attract (吸引), approach (接近), adjust (校准)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">ab- / abs-</td><td class="py-1.5 px-2.5 text-slate-700">离开；偏离 (away from)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">abstract (抽象的), abnormal (异常的), absent (缺席的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">con- / com- / col-</td><td class="py-1.5 px-2.5 text-slate-700">共同；全部 (together, thoroughly)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">contract (收缩/合同), compile (编译/汇编), collapse (坍塌)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">de-</td><td class="py-1.5 px-2.5 text-slate-700">向下；去除；反转 (down, away)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">derive (源于), depress (压抑), decode (解码)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">per-</td><td class="py-1.5 px-2.5 text-slate-700">贯穿；彻底 (through, thoroughly)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">persist (持续), penetrate (穿透), permanent (永久的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">circum-</td><td class="py-1.5 px-2.5 text-slate-700">环绕；周围 (around)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">circumstance (环境/境况), circuit (回路), circulate (循环)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">para-</td><td class="py-1.5 px-2.5 text-slate-700">在旁；辅助；平行 (beside, parallel)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">parallel (平行的), parameter (参数), paradox (悖论)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">un-</td><td class="py-1.5 px-2.5 text-slate-700">不；解开动作 (not, reverse)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">uncertain (不确定的), unlock (解锁), unprecedented (史无前例的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">dis-</td><td class="py-1.5 px-2.5 text-slate-700">分开；否定；取消 (apart, not)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">distract (分心), dismiss (解散/驳回), disclose (披露)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">in- / im- / il- / ir-</td><td class="py-1.5 px-2.5 text-slate-700">不；无 (not)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">inevitable (必然的), irregular (不规则的), illiterate (文盲的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">non-</td><td class="py-1.5 px-2.5 text-slate-700">非；无 (not, absence of)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">nonsense (废话), nonprofit (非营利的), nonverbal (非语言的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">contra- / counter-</td><td class="py-1.5 px-2.5 text-slate-700">反对；逆向 (against)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">contradict (反驳/矛盾), counteract (抵消), counterpart (对应方)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">anti-</td><td class="py-1.5 px-2.5 text-slate-700">抗；防；反 (against, opposite)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">anticipate (预期/先于行动), antibiotic (抗生素), anxiety-free</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">mis-</td><td class="py-1.5 px-2.5 text-slate-700">错误；不当 (wrongly, badly)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">mislead (误导), misinterpret (误解), misfortune (不幸)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">mal-</td><td class="py-1.5 px-2.5 text-slate-700">坏；恶；失调 (bad, ill)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">malfunction (故障), malnutrition (营养不良), malicious (恶意的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">over-</td><td class="py-1.5 px-2.5 text-slate-700">过度；越过；覆盖 (excessive, above)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">override (强制覆盖), overwhelm (压倒), overlook (忽视/俯瞰)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">under-</td><td class="py-1.5 px-2.5 text-slate-700">不足；在下 (insufficient, beneath)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">underestimate (低估), undergo (经历), underlying (底层的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-tion / -sion</td><td class="py-1.5 px-2.5 text-slate-700">名词：动作过程或结果</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">extraction (提取), regulation (调节/法规), tension (张力)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ity / -ty</td><td class="py-1.5 px-2.5 text-slate-700">名词：抽象性质或状态</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">stability (稳定性), ambiguity (模糊性), capacity (容量)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ment</td><td class="py-1.5 px-2.5 text-slate-700">名词：行为结果或手段</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">adjustment (调整), commitment (承诺/投入), fragment (碎片)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ance / -ence</td><td class="py-1.5 px-2.5 text-slate-700">名词：状态、性质或持续行为</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">persistence (持久化/坚持), reluctance (勉强), accordance (一致)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ive</td><td class="py-1.5 px-2.5 text-slate-700">形容词/名词：有…倾向或功能的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">compulsive (强迫的), incentive (激励), perspective (视角)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-able / -ible</td><td class="py-1.5 px-2.5 text-slate-700">形容词：可被…的；具备…能力的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">sensible (明智的), vulnerable (脆弱的), inevitable (不可避免的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ous / -ious</td><td class="py-1.5 px-2.5 text-slate-700">形容词：充满…的；具有…特征的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">ambiguous (模棱两可的), tedious (冗长乏味的), rigorous (严密的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-al / -ial</td><td class="py-1.5 px-2.5 text-slate-700">形容词/名词：属于…的；过程名词</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">structural (结构的), manual (手动的), proposal (提案)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ate</td><td class="py-1.5 px-2.5 text-slate-700">动词/形容词：使成为…；具有…状态的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">regulate (调节), fluctuate (波动), deliberate (深思熟虑的)</td></tr>
+<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ize / -ise</td><td class="py-1.5 px-2.5 text-slate-700">动词：使…化；执行某处理</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">normalize (归一化), synchronize (同步), prioritize (排优先级)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================================================
+       12 SCENE CHAPTERS MATRIX + FILTER TOOLBAR
+       ========================================================================== -->
+  <section class="bg-white border-b border-slate-300">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+      <div id="scene-chapters-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2"></div>
+
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 mt-3 pt-2.5 border-t border-slate-200">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btn-scene-all" onclick="setActiveScene('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            全12章总览
+          </button>
+          <span class="text-slate-300">|</span>
+          <button id="btn-status-all" onclick="setStatusFilter('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            全状态
+          </button>
+          <button id="btn-status-unchecked" onclick="setStatusFilter('UNCHECKED')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            仅未盘点 (<span id="count-unchecked-pill">0</span>)
+          </button>
+          <button id="btn-status-issues" onclick="setStatusFilter('ISSUES')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            仅看 🟡🔴 (<span id="count-issues-pill">0</span>)
+          </button>
+          <span class="text-slate-300">|</span>
+          <button id="btn-kind-all" onclick="setTreeKindFilter('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            全部词簇
+          </button>
+          <button id="btn-kind-root" onclick="setTreeKindFilter('ROOT_ONLY')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            🧬 仅看派生树
+          </button>
+          <button id="btn-kind-native" onclick="setTreeKindFilter('NATIVE_ONLY')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            💬 仅看原生微簇
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="toggleBlindMeaningMode()" class="btn-tactile px-3 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100">
+            👁️ <span id="label-blind-meaning">遮罩中文自测</span>
+          </button>
+          <div class="inline-flex rounded border border-slate-300 bg-white p-0.5">
+            <button id="btn-mode-tree" onclick="setViewMode('TREE')" class="btn-tactile px-3 py-1 rounded text-xs">
+              🌳 派生树看板流
+            </button>
+            <button id="btn-mode-focus" onclick="setViewMode('FOCUS')" class="btn-tactile px-3 py-1 rounded text-xs">
+              ⚡ 单卡极速流
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================================================
+       MAIN WORKSPACE: INTACT DERIVATIVE TREE CARDS OR FOCUS CARD
+       ========================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5 text-xs text-slate-600 font-mono-tech">
+      <div id="filter-summary-line">加载场景派生树中...</div>
+      <div class="hidden sm:block text-slate-500">四六级与托福共享同一套单词掌握账本 · 已标「稳」的词跨考纲自动免审</div>
+    </div>
+
+    <div id="view-tree-wrapper">
+      <div id="view-tree-container" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5"></div>
+      <div id="tree-load-more-box" class="hidden text-center mt-5">
+        <button id="btn-load-more-trees" onclick="loadMoreTrees()" class="btn-tactile px-5 py-2 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 shadow-sm">
+          展开更多派生树
+        </button>
+      </div>
+    </div>
+
+    <div id="view-focus-container" class="hidden max-w-2xl mx-auto"></div>
+
+    <div id="empty-state-box" class="hidden bg-white border border-slate-300 rounded-lg p-10 text-center max-w-lg mx-auto my-6">
+      <div class="text-sm font-semibold text-slate-800">当前筛选条件下没有待显示的派生树或词条</div>
+      <p class="text-xs text-slate-500 mt-1.5">你可以切换其他场景章，或重置状态筛选查看全部词簇。</p>
+      <div class="mt-4 flex justify-center gap-2">
+        <button onclick="resetFilters()" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-medium bg-slate-800 text-white hover:bg-slate-700">
+          重置状态与类型筛选
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==========================================================================
+       ENGINEERING DOCK: 2-BIT SAVE KEY · GLOBAL EXPORT · MAHAVIVO SOURCE SYNC
+       ========================================================================== -->
+  <footer id="engineering-dock" class="bg-white border-t border-slate-300 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">🛠️ 工程持久化与词源同步坞 (Engineering Dock)</h2>
+          <p class="text-xs text-slate-500 mt-0.5">跨考纲共享账本 + Cookie Clicker 2-bit 存档码 + mahavivo 四级/六级/托福全量词表直连</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button id="dock-tab-save" onclick="setActiveDockTab('save')" class="btn-tactile px-3 py-1.5 rounded text-xs border">🔑 存档码 (Save Key)</button>
+          <button id="dock-tab-export" onclick="setActiveDockTab('export')" class="btn-tactile px-3 py-1.5 rounded text-xs border">📤 全局诊断报告 (.md)</button>
+          <button id="dock-tab-mahavivo" onclick="setActiveDockTab('mahavivo')" class="btn-tactile px-3 py-1.5 rounded text-xs border">☁️ mahavivo 词表源同步</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: SAVE KEY -->
+      <div id="dock-panel-save" class="pt-4">
+        <div class="bg-slate-50 border border-slate-300 rounded-lg p-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2.5">
+            <label for="save-key-input" class="text-xs font-semibold text-slate-800">
+              当前词包 2-bit 压缩存档码（全量 4,615 词仅约 1.5 KB，支持跨设备复制恢复）
+            </label>
+            <span id="save-key-meta" class="font-mono-tech text-[11px] text-slate-500"></span>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="save-key-input" type="text" spellcheck="false" class="flex-1 font-mono-tech text-xs px-3 py-2 rounded bg-white border border-slate-300 text-slate-800 focus:outline-none focus:border-slate-600" />
+            <button onclick="copySaveKey()" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-slate-800 text-white hover:bg-slate-700 whitespace-nowrap">复制存档码</button>
+            <button onclick="importSaveKeyFromInput()" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 whitespace-nowrap">导入恢复</button>
+            <button id="btn-reset-progress" onclick="handleResetProgressClick()" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-red-300 text-red-700 hover:bg-red-50 whitespace-nowrap">重置当前词包</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: GLOBAL DIAGNOSTIC MARKDOWN -->
+      <div id="dock-panel-export" class="hidden pt-4">
+        <div class="bg-slate-50 border border-slate-300 rounded-lg p-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h3 class="text-xs font-semibold text-slate-800">十二大场景 × 盲区派生树全量归档报告</h3>
+              <p class="text-[11px] text-slate-500">适合阶段性导出 `.md` 存入你的 NotebookLM 知识库留存进度快照（日常对话请优先用顶部的 12–15 词实战篮）。</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="downloadDiagnosticMarkdown()" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-100">💾 下载 .md</button>
+              <button onclick="copyDiagnosticPayload()" class="btn-tactile px-4 py-2 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">📋 复制报告</button>
+            </div>
+          </div>
+          <textarea id="export-markdown-box" readonly rows="9" class="w-full font-mono-tech text-xs p-3 rounded bg-white border border-slate-300 text-slate-800 focus:outline-none leading-relaxed"></textarea>
+        </div>
+      </div>
+
+      <!-- TAB 3: MAHAVIVO SOURCE SYNC & LOCAL UPLOAD -->
+      <div id="dock-panel-mahavivo" class="hidden pt-4">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-slate-50 border border-slate-300 rounded-lg p-4 space-y-2.5">
+            <h3 class="text-xs font-semibold text-slate-800">方式 A｜浏览器直连 mahavivo/english-wordlists 全量同步</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              自动从公开镜像拉取并缓存 <code class="font-mono-tech bg-slate-200 px-1 rounded">CET4_edited.txt</code>、<code class="font-mono-tech bg-slate-200 px-1 rounded">CET6_edited.txt</code>、<code class="font-mono-tech bg-slate-200 px-1 rounded">TOEFL.txt</code> 与 <code class="font-mono-tech bg-slate-200 px-1 rounded">TOEFL_delete_CET4+6.txt</code>，实时按 12 大场景 × 完整派生树编译并永久缓存至本地 IndexedDB。
+            </p>
+            <div class="pt-1">
+              <button onclick="syncAllMahavivoWordlists(true)" class="btn-tactile px-4 py-2 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">
+                ☁️ 立即重新拉取全量四套词表
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-300 rounded-lg p-4 space-y-2.5">
+            <h3 class="text-xs font-semibold text-slate-800">方式 B｜离线导入本地词表文件（自动识别 UTF-8 / GB18030）</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              若当前网络受限，可多选拖入下载好的 <code class="font-mono-tech bg-slate-200 px-1 rounded">CET4_edited.txt</code> 等原文件（或墨墨背单词导出的 TXT/CSV），前端按文件名自动匹配对应难度层并归入场景派生树。推送到 GitHub 后，内置的 GitHub Actions 也会自动拉取编译全套词表。
+            </p>
+            <div class="pt-1">
+              <label class="btn-tactile inline-block cursor-pointer px-4 py-2 rounded text-xs font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100">
+                📂 选择一个或多个本地 .txt / .csv 词表文件
+                <input type="file" multiple accept=".txt,.csv,.tsv" class="hidden" onchange="handleMahavivoFilesUpload(event)" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <textarea id="clipboard-fallback" class="fixed -left-[9999px] -top-[9999px]" aria-hidden="true"></textarea>
+  <script src="assets/seed_data.js"></script>
+  <script src="assets/codec.js"></script>
+  <script src="assets/compiler.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
