@@ -398,7 +398,7 @@ function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
   });
 
   // Pack singletons in each scene into clean 8-word Native Semantic Micro-Clusters
-  const MICRO_SIZE = 8;
+  const MICRO_SIZE = typeof getRule === "function" ? getRule("compiler.microClusterSize", 8) : 8;
   scenesMeta.forEach(sc => {
     const singles = sceneSingletons.get(sc.id) || [];
     singles.sort((a, b) => a.wordLower.localeCompare(b.wordLower));

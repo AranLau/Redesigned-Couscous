@@ -41,8 +41,9 @@ const gkState = {
 
 function loadGatekeeperPrefs() {
   appState.scarSet = new Set();
-  appState.soundEnabled = true;
-  appState.treeBossGuardEnabled = true;
+  appState.soundEnabled = typeof getRule === "function" ? getRule("gatekeeper.defaultSoundEnabled", true) : true;
+  appState.treeBossGuardEnabled = typeof getRule === "function" ? getRule("gatekeeper.defaultTreeBossGuard", true) : true;
+  gkState.answerMode = typeof getRule === "function" ? getRule("gatekeeper.defaultAnswerMode", "choose_meaning") : "choose_meaning";
 
   try {
     const rawScars = localStorage.getItem(STORAGE_SCAR_KEY);
@@ -103,8 +104,8 @@ function toggleTreeBossGuard() {
   playSynthSfx("click");
   showToast(
     appState.treeBossGuardEnabled
-      ? "🛡️ 已开启大树守门抽查：派生树 ≥ 6 词点「整树稳了」将先抽查 3 词防漏网"
-      : "⚡ 已切回极速放行：点击「整树稳了」直接整树转稳"
+      ? (typeof t === "function" ? t("toast.bossGuard.on") : "🛡️ 已开启大树守门抽查")
+      : (typeof t === "function" ? t("toast.bossGuard.off") : "⚡ 已切回极速放行")
   );
   renderAll();
 }
@@ -173,8 +174,8 @@ function speakEnglishWord(word, event) {
     if (!("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(String(word));
-    utter.lang = "en-US";
-    utter.rate = 0.96;
+    utter.lang = typeof getRule === "function" ? getRule("tts.lang", "en-US") : "en-US";
+    utter.rate = typeof getRule === "function" ? getRule("tts.rate", 0.96) : 0.96;
     window.speechSynthesis.speak(utter);
   } catch (_) {}
 }
@@ -376,7 +377,7 @@ function quickLaunchBasketGatekeeper() {
 function openBasketGatekeeper() {
   if (!appState.compiled) return;
   if (appState.basketWords.length === 0) {
-    showToast("实战篮为空，请先点击「🎯 从本章盲区抽 12–15 词入篮」", "error");
+    showToast(typeof t === "function" ? t("toast.basket.emptyForGatekeeper") : "实战篮为空，请先抽取词条入篮", "error");
     return;
   }
   const items = [];
@@ -400,9 +401,10 @@ function pickTreeBossWords(tree) {
     const tierPri = w.badge === "纯TOEFL" ? 0 : w.badge === "CET6+" ? 1 : 2;
     return hasScar * 1000 + stPri * 100 + tierPri * 10 - Math.min(9, w.word.length);
   };
+  const bossCount = typeof getRule === "function" ? getRule("gatekeeper.treeBossCount", 3) : 3;
   const sorted = tree.words.slice().sort((a, b) => rankWord(a) - rankWord(b));
-  const topPool = sorted.slice(0, Math.min(6, sorted.length));
-  return shuffleCopy(topPool).slice(0, 3).map(wordObj => ({ wordObj, tree }));
+  const topPool = sorted.slice(0, Math.min(Math.max(6, bossCount * 2), sorted.length));
+  return shuffleCopy(topPool).slice(0, Math.min(bossCount, topPool.length)).map(wordObj => ({ wordObj, tree }));
 }
 
 function openTreeBossCheck(tree) {
@@ -461,11 +463,13 @@ function revealClozeAssist() {
 function enqueueInterleavedRetest(failedItem) {
   const wKey = failedItem.wordObj.wordLower;
   const rec = gkState.records[wKey];
-  if (!rec || rec.retries >= 1 || failedItem.stepMode === "filler") return;
+  const maxRetests = typeof getRule === "function" ? getRule("gatekeeper.maxRetestsPerWord", 1) : 1;
+  if (!rec || rec.retries >= maxRetests || failedItem.stepMode === "filler") return;
   rec.retries++;
 
-  // Ensure up to 2 distinct intervening words before retesting (prevents rote echo)
-  const targetGap = Math.min(2, Math.max(0, gkState.baseWords.length - 1));
+  // Ensure configured distinct intervening words before retesting (prevents rote echo)
+  const configuredGap = typeof getRule === "function" ? getRule("gatekeeper.retestGap", 2) : 2;
+  const targetGap = Math.min(configuredGap, Math.max(0, gkState.baseWords.length - 1));
   const upcomingDistinct = new Set(
     gkState.queue
       .slice(gkState.cursor + 1)
@@ -528,7 +532,8 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
       gkState.passedCount++;
     }
 
-    const isBurst = gkState.combo >= 4;
+    const burstThreshold = typeof getRule === "function" ? getRule("gatekeeper.comboBurstThreshold", 4) : 4;
+    const isBurst = gkState.combo >= burstThreshold;
     playSynthSfx(isBurst ? "burst" : "hit");
     if (appState.soundEnabled) speakEnglishWord(item.wordObj.word);
 
@@ -552,10 +557,11 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
 
     renderGatekeeperModal();
 
+    const advanceMs = typeof getRule === "function" ? getRule("gatekeeper.autoAdvanceMs", 560) : 560;
     clearTimeout(gkState.advanceTimer);
     gkState.advanceTimer = setTimeout(() => {
       stepGatekeeperNext();
-    }, 560);
+    }, advanceMs);
   } else {
     gkState.combo = 0;
     addWordScar(wKey);
@@ -571,11 +577,12 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
       rec.finalTier = 3; // 🔴 盲
     }
 
+    const gapCount = typeof getRule === "function" ? getRule("gatekeeper.retestGap", 2) : 2;
     gkState.lastOutcome = {
       ok: false,
       label: item.stepMode === "retest"
         ? "⚠️ 复测仍未破甲 · 本词将锁入 🔴盲区 留篮重练"
-        : "⚠️ 护甲未破 · 已记 ⚡曾错 并插入 2 词后复测",
+        : `⚠️ 护甲未破 · 已记 ⚡曾错 并插入 ${gapCount} 词后复测`,
       accent: "red",
       ...detail
     };
@@ -712,7 +719,8 @@ function renderGatekeeperModal() {
   const totalPlates = Math.max(1, gkState.baseWords.length);
   const remainingPlates = Math.max(0, totalPlates - gkState.passedCount);
   const armorPct = Math.round((remainingPlates / totalPlates) * 100);
-  const isBurst = gkState.combo >= 4;
+  const burstThreshold = typeof getRule === "function" ? getRule("gatekeeper.comboBurstThreshold", 4) : 4;
+  const isBurst = gkState.combo >= burstThreshold;
 
   // Update persistent dual-layer armor bar DOM nodes so CSS transitions animate smoothly!
   const titleEl = document.getElementById("gk-header-title");
@@ -730,13 +738,15 @@ function renderGatekeeperModal() {
 
   if (titleEl) {
     titleEl.textContent = gkState.sessionKind === "tree_boss"
-      ? "🛡️ 大树 3 词守门抽查（防手滑放水）"
-      : "⚡ 实战篮穿插复测验收关";
+      ? (typeof t === "function" ? t("gatekeeper.boss.title") : "🛡️ 大树 3 词守门抽查（防手滑放水）")
+      : (typeof t === "function" ? t("gatekeeper.basket.title") : "⚡ 实战篮穿插复测验收关");
   }
   if (subEl) {
     subEl.textContent = gkState.phase === "debrief"
-      ? "本轮队列已清空 · 请核对三级自动分流结果并落账"
-      : `步骤 ${gkState.cursor + 1} / ${gkState.queue.length} · 答错自动垫 2 词后复测`;
+      ? (typeof t === "function" ? t("gatekeeper.debrief.subtitle") : "本轮队列已清空 · 请核对三级自动分流结果并落账")
+      : (typeof t === "function"
+          ? t("gatekeeper.quiz.subtitle", { step: gkState.cursor + 1, total: gkState.queue.length })
+          : `步骤 ${gkState.cursor + 1} / ${gkState.queue.length} · 答错自动垫 2 词后复测`);
   }
   if (comboEl) {
     if (gkState.combo >= 2 && gkState.phase === "quiz") {
@@ -776,7 +786,9 @@ function renderGatekeeperModal() {
 
   const soundBtn = document.getElementById("gk-sound-btn");
   if (soundBtn) {
-    soundBtn.textContent = appState.soundEnabled ? "🔊 音效开" : "🔇 静音";
+    soundBtn.textContent = appState.soundEnabled
+      ? (typeof t === "function" ? t("gatekeeper.sound.on") : "🔊 音效开")
+      : (typeof t === "function" ? t("gatekeeper.sound.off") : "🔇 静音");
   }
 
   const bypassBtn = document.getElementById("gk-boss-bypass-btn");
@@ -855,7 +867,7 @@ function renderGatekeeperModal() {
             onclick="applyGatekeeperSettlement()"
             class="btn-tactile w-full sm:w-auto px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-emerald-700 hover:bg-emerald-600 text-white shadow-sm"
           >
-            ✅ 确认分级入账并更新 2-bit 存档码 (Enter)
+            ${escapeHtml(typeof t === "function" ? t("gatekeeper.settlement.btn") : "✅ 确认分级入账并更新 2-bit 存档码 (Enter)")}
           </button>
         </div>
       </div>
@@ -922,15 +934,15 @@ function renderGatekeeperModal() {
           spellcheck="false"
           ${gkState.answeredCurrent ? "disabled" : ""}
           value="${gkState.answeredCurrent ? escapeHtml(gkState.lastOutcome?.typedValue || item.wordObj.word) : ""}"
-          placeholder="输入完整英文单词后按 Enter 破甲..."
+          placeholder="${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.placeholder") : "输入完整英文单词后按 Enter 破甲...")}"
           class="flex-1 font-mono-tech text-sm px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-slate-800"
         />
         ${!gkState.answeredCurrent ? `
           <button type="button" onclick="revealClozeAssist()" class="btn-tactile px-3 py-2 rounded-lg text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 whitespace-nowrap">
-            💡 提示骨架（需复测）
+            ${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.hintBtn") : "💡 提示骨架（需复测）")}
           </button>
           <button type="submit" class="btn-tactile px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap">
-            开火验证 ↵
+            ${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.submitBtn") : "开火验证 ↵")}
           </button>
         ` : ""}
       </form>
