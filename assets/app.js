@@ -9,12 +9,14 @@
 const STORAGE_LEDGER_KEY = "cet4_triage_v2_shared_ledger";
 const STORAGE_BASKET_KEY = "cet4_triage_v2_daily_basket";
 const STORAGE_DECK_PREF  = "cet4_triage_v2_active_deck";
+const STORAGE_THEME_KEY  = "cet4_triage_v3_theme_mode";
 const STORAGE_LEGACY_V01 = "cet4_cybernetic_triage_v01_savekey";
 
 const IDB_NAME = "cet4_mahavivo_wordlists_cache_v2";
 const IDB_STORE = "raw_files";
 
 const appState = {
+  themeMode: "system",           // "light" | "dark" | "system" (default)
   activeDeckId: "cet4",          // "cet4" | "cet6" | "toefl" | "toefl_pure"
   deltaOnly: false,              // For cet6: hide CET4 words; for toefl: hide CET4+6 words
   sourceMode: "seed",            // "seed" | "loading" | "mahavivo_live" | "local_upload"
@@ -96,6 +98,13 @@ function loadSharedLedger() {
     if (savedDeck && MAHAVIVO_SOURCES[savedDeck]) {
       appState.activeDeckId = savedDeck;
     }
+    const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
+    if (savedTheme && ["light", "dark", "system"].includes(savedTheme)) {
+      appState.themeMode = savedTheme;
+    } else {
+      appState.themeMode = "system";
+    }
+    applyEffectiveTheme(appState.themeMode);
   } catch (_) {}
 }
 
@@ -735,6 +744,10 @@ function renderHeaderAndScenes(telemetry) {
   if (countScarsPill) countScarsPill.textContent = scarInDeck;
   const soundBtnTop = document.getElementById("btn-sound-toggle");
   if (soundBtnTop) soundBtnTop.textContent = appState.soundEnabled ? "🔊 音效" : "🔇 静音";
+  const themeSelect = document.getElementById("theme-mode-selector");
+  if (themeSelect && themeSelect.value !== appState.themeMode) {
+    themeSelect.value = appState.themeMode;
+  }
   document.getElementById("basket-count-badge").textContent = appState.basketWords.length;
 
   // Render 12 Scene Chapter Cards
@@ -1115,6 +1128,40 @@ function renderAll() {
    6. EVENT HANDLERS
    ============================================================================ */
 
+function resolveIsDarkTheme(mode) {
+  if (mode === "dark") return true;
+  if (mode === "light") return false;
+  try {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  } catch (_) {
+    return false;
+  }
+}
+
+function applyEffectiveTheme(mode) {
+  const isDark = resolveIsDarkTheme(mode);
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.classList.toggle("dark", isDark);
+    if (document.documentElement.style) {
+      document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+    }
+  }
+}
+
+function handleThemeModeChange(event) {
+  const val = event && event.target ? event.target.value : "system";
+  if (!["light", "dark", "system"].includes(val)) return;
+  appState.themeMode = val;
+  try {
+    localStorage.setItem(STORAGE_THEME_KEY, val);
+  } catch (_) {}
+  applyEffectiveTheme(val);
+  if (typeof playSynthSfx === "function") playSynthSfx("click");
+  const labelMap = { light: "明亮", dark: "黑暗", system: "系统" };
+  showToast(`🌓 色彩模式已切换为：${labelMap[val]}`);
+  renderAll();
+}
+
 function handleDeckSelectChange(event) {
   appState.activeDeckId = event.target.value;
   appState.deltaOnly = false;
@@ -1380,6 +1427,16 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("DOMContentLoaded", () => {
   loadSharedLedger();
+  try {
+    if (window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const onSchemeChange = () => {
+        if (appState.themeMode === "system") applyEffectiveTheme("system");
+      };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", onSchemeChange);
+      else if (typeof mq.addListener === "function") mq.addListener(onSchemeChange);
+    }
+  } catch (_) {}
   initSeedDecks();
   renderAll();
   // Automatically hydrate full mahavivo wordlists from jsDelivr / GitHub Raw in background

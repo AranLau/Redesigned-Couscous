@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CET-4 / CET-6 / TOEFL 场景×派生树控制论快筛台</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("cet4_triage_v3_theme_mode") || "system";
+        var isDark = mode === "dark" || (mode === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", isDark);
+        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+      } catch (_) {}
+    })();
+  </script>
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
 <body class="min-h-screen flex flex-col selection:bg-slate-200 selection:text-slate-900">
@@ -63,6 +73,17 @@
           <button id="btn-sound-toggle" onclick="toggleSoundEnabled()" class="btn-tactile px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200">
             🔊 音效
           </button>
+          <select
+            id="theme-mode-selector"
+            onchange="handleThemeModeChange(event)"
+            aria-label="选择界面色彩模式"
+            title="切换明亮 / 黑暗 / 跟随系统主题"
+            class="font-mono-tech text-xs px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 font-medium focus:outline-none focus:border-slate-700 cursor-pointer"
+          >
+            <option value="light">明亮</option>
+            <option value="dark">黑暗</option>
+            <option value="system" selected>系统</option>
+          </select>
         </div>
       </div>
     </div>
