@@ -2,7 +2,7 @@
    DETERMINISTIC 2-BIT SAVE KEY CODEC + LEGACY V0.1 MIGRATION
    Format: CET4V2:<deckId>:<wordCount>:<urlSafeBase64>
    Packs 4 sorted-word states (0..3) per byte + 1-byte rolling XOR checksum.
-   4,615 words = 1,155 bytes = ~1,540 Base64 chars.
+   4,531 CET-4 words = 1,134 bytes = 1,529 Base64 chars.
    ============================================================================ */
 
 const SAVE_V2_PREFIX = "CET4V2:";

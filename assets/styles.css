@@ -69,7 +69,7 @@ body {
 
 
 /* ==========================================================================
-   V3 TACTICAL GATEKEEPER · DUAL-LAYER ARMOR BAR & RECOIL RECEIPT
+   V4 TACTICAL GATEKEEPER · DUAL-LAYER ARMOR BAR & RECOIL RECEIPT
    Zero-asset CSS transitions inspired by combat_feedback.gd
    ========================================================================== */
 .gk-armor-front {
@@ -119,7 +119,7 @@ body {
 }
 
 /* ==========================================================================
-   V3 DARK MODE THEME (LIGHT / DARK / SYSTEM DEFAULT)
+   V4 DARK MODE THEME (LIGHT / DARK / SYSTEM DEFAULT)
    Matte obsidian-slate palette · High legibility · Zero blinding glare
    ========================================================================== */
 html.dark {

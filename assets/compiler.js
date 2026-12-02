@@ -8,7 +8,7 @@
 const MAHAVIVO_SOURCES = {
   cet4: {
     id: "cet4",
-    title: "📗 CET-4 四级考纲主包 (CET4_edited.txt)",
+    title: "📗 Lv.1 四级考纲全集 (CET4_edited.txt)",
     shortBadge: "CET4",
     filename: "CET4_edited.txt",
     urls: [
@@ -18,7 +18,7 @@ const MAHAVIVO_SOURCES = {
   },
   cet6: {
     id: "cet6",
-    title: "📘 CET-6 六级进阶包 (CET6_edited.txt)",
+    title: "📘 Lv.2 六级考纲进阶 (CET6_edited.txt)",
     shortBadge: "CET6",
     filename: "CET6_edited.txt",
     urls: [
@@ -28,7 +28,7 @@ const MAHAVIVO_SOURCES = {
   },
   toefl: {
     id: "toefl",
-    title: "📙 TOEFL 托福全量包 (TOEFL.txt)",
+    title: "📙 Lv.3 托福考纲全集 (TOEFL.txt)",
     shortBadge: "TOEFL",
     filename: "TOEFL.txt",
     urls: [
@@ -38,7 +38,7 @@ const MAHAVIVO_SOURCES = {
   },
   toefl_pure: {
     id: "toefl_pure",
-    title: "🔥 纯 TOEFL 攻关词单 (TOEFL_delete_CET4+6.txt)",
+    title: "🔥 Lv.4 纯托福核心攻关 (TOEFL_delete_CET4+6.txt)",
     shortBadge: "纯TOEFL",
     filename: "TOEFL_delete_CET4+6.txt",
     urls: [

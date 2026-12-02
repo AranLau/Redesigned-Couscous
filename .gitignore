@@ -1,0 +1,13 @@
+# Compiled intermediate JSON outputs from scripts/build_mahavivo_packs.py
+data/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

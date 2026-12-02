@@ -1,9 +1,8 @@
 /* ============================================================================
-   CET-4 / CET-6 / TOEFL CYBERNETIC TRIAGE V3 · APPLICATION CONTROLLER
+   Redesigned-Couscous V4 · APPLICATION CONTROLLER
    - 4 Difficulty Decks (mahavivo/english-wordlists) + Incremental Delta Filter
    - 12 Scene Chapters x Intact Root Derivative Trees + Stem Families + Micro-Clusters
-   - 3-Step Daily Usage SOP + 12-15 Word Micro-Batch Action Basket + 1-Click Batch Verify
-   - Cross-Deck Shared Mastery Ledger + 2-bit Cookie Clicker Save Key
+   - Suite C Statuses (Safe / Hazy / Gap / Miss) + Event Delegation + Fast-Path Row Update
    ============================================================================ */
 
 const STORAGE_LEDGER_KEY = "cet4_triage_v2_shared_ledger";
@@ -14,12 +13,14 @@ const STORAGE_LEGACY_V01 = "cet4_cybernetic_triage_v01_savekey";
 
 const IDB_NAME = "cet4_mahavivo_wordlists_cache_v2";
 const IDB_STORE = "raw_files";
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB per file guard
+const FETCH_TIMEOUT_MS = 8000;
 
 const appState = {
   themeMode: typeof getRule === "function" ? getRule("theme.defaultMode", "system") : "system",
   activeDeckId: typeof getRule === "function" ? getRule("deck.defaultId", "cet4") : "cet4",
-  deltaOnly: false,              // For cet6: hide CET4 words; for toefl: hide CET4+6 words
-  sourceMode: "seed",            // "seed" | "loading" | "mahavivo_live" | "local_upload"
+  deltaOnly: false,
+  sourceMode: "seed",
   rawDecks: {
     cet4: [],
     cet6: [],
@@ -31,16 +32,16 @@ const appState = {
     cet6Set: new Set(),
     toeflPureSet: new Set()
   },
-  compiled: null,                // { sortedWords, sceneTreesMap, allTrees }
-  ledger: {},                    // { [wordLower]: 1 (稳) | 2 (夹) | 3 (盲) }
-  basketWords: [],               // Array of wordLower strings (target 12-15 words)
+  compiled: null,
+  ledger: {},                    // { [wordLower]: 1 (Safe) | 2 (Hazy) | 3 (Gap) }
+  basketWords: [],
   basketDrawerOpen: false,
   affixDrawerOpen: false,
   activeSceneId: typeof getRule === "function" ? getRule("scene.defaultId", "Ch01") : "Ch01",
-  statusFilter: "ALL",           // "ALL" | "UNCHECKED" | "ISSUES"
+  statusFilter: "ALL",           // "ALL" | "UNCHECKED" | "ISSUES" | "SCARS"
   treeKindFilter: "ALL",         // "ALL" | "ROOT_ONLY" | "NATIVE_ONLY"
   viewMode: "TREE",              // "TREE" | "FOCUS"
-  blindMeaningMode: false,       // Hide Chinese definitions until clicked/hovered for self-test
+  blindMeaningMode: false,
   collapsedTreeIds: new Set(),
   revealedWordSet: new Set(),
   treePageLimit: typeof getRule === "function" ? getRule("workspace.treePageSize", 48) : 48,
@@ -52,7 +53,7 @@ const appState = {
 };
 
 /* ============================================================================
-   1. PERSISTENCE: SHARED LEDGER + INDEXEDDB WORDLIST CACHE
+   1. PERSISTENCE: SHARED LEDGER + INDEXEDDB WORDLIST CACHE (WITH CLEAN CLOSE)
    ============================================================================ */
 
 function loadSharedLedger() {
@@ -64,7 +65,6 @@ function loadSharedLedger() {
     }
   } catch (_) {}
 
-  // One-time seamless migration if user had V0.1 80-word states
   try {
     const legacyKey = localStorage.getItem(STORAGE_LEGACY_V01);
     if (legacyKey && legacyKey.startsWith("CET4V01:") && Object.keys(map).length === 0 && window.LEGACY_80_WORDS) {
@@ -145,10 +145,14 @@ async function idbGetText(key) {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, "readonly");
+      tx.oncomplete = () => { try { db.close(); } catch (_) {} };
+      tx.onerror = () => { try { db.close(); } catch (_) {} };
+      tx.onabort = () => { try { db.close(); } catch (_) {} };
       const req = tx.objectStore(IDB_STORE).get(key);
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => resolve(null);
     } catch (_) {
+      try { db.close(); } catch (_e) {}
       resolve(null);
     }
   });
@@ -159,12 +163,17 @@ async function idbSetText(key, val) {
   if (!db) return;
   try {
     const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.oncomplete = () => { try { db.close(); } catch (_) {} };
+    tx.onerror = () => { try { db.close(); } catch (_) {} };
+    tx.onabort = () => { try { db.close(); } catch (_) {} };
     tx.objectStore(IDB_STORE).put(val, key);
-  } catch (_) {}
+  } catch (_) {
+    try { db.close(); } catch (_e) {}
+  }
 }
 
 /* ============================================================================
-   2. DATASET HYDRATION (SEED -> CACHED/PRECOMPILED -> LIVE MAHAVIVO CDN)
+   2. DATASET HYDRATION (STATIC SEED -> INDEXEDDB -> CDN WITH 8S TIMEOUT)
    ============================================================================ */
 
 function rebuildTierLookupSets() {
@@ -220,7 +229,19 @@ function initSeedDecks() {
     appState.sourceMode = "mahavivo_live";
     rebuildTierLookupSets();
     recompileActiveDeck();
-    return;
+  }
+}
+
+async function fetchWithTimeout(url, timeoutMs) {
+  if (typeof AbortController === "undefined") {
+    return fetch(url);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -237,7 +258,7 @@ async function fetchSingleMahavivoFile(deckKey, forceNetwork = false) {
 
   for (let i = 0; i < meta.urls.length; i++) {
     try {
-      const res = await fetch(meta.urls[i]);
+      const res = await fetchWithTimeout(meta.urls[i], FETCH_TIMEOUT_MS);
       if (res.ok) {
         const buf = await res.arrayBuffer();
         const text = decodeSmartArrayBuffer(buf);
@@ -280,23 +301,89 @@ async function syncAllMahavivoWordlists(forceNetwork = false) {
     recompileActiveDeck();
     renderAll();
     if (forceNetwork) {
-      showToast(`✅ 已成功同步 mahavivo 词库（当前词包共 ${appState.compiled.sortedWords.length} 词）`);
+      showToast(`✅ 词表已更新（当前词包 ${appState.compiled.sortedWords.length} 词）`);
     }
   } else {
-    appState.sourceMode = "seed";
+    appState.sourceMode = (window.PREBAKED_MASTER_WORDS && window.PREBAKED_MASTER_WORDS.length > 0) ? "mahavivo_live" : "seed";
     renderSourceBadge();
     if (forceNetwork) {
-      showToast("⚠️ 当前网络无法直连 GitHub/CDN，已启用内置考纲精选库（可直接在下方拖入本地 .txt 词表）", "error");
+      showToast("⚠️ 网络连接超时，仍使用当前内置词库（也可在下方导入本地 .txt 词表）", "error");
     }
   }
 }
 
 /* ============================================================================
-   3. STATE MUTATIONS: WORD / TREE / DAILY 15-WORD BASKET SOP
+   3. STATE MUTATIONS & < 1MS FAST-PATH SINGLE-ROW UPDATE
    ============================================================================ */
 
 function getWordState(wordLower) {
   return appState.ledger[wordLower] || 0;
+}
+
+function tryFastPatchSingleWordDom(wordLower, nextState) {
+  if (typeof document === "undefined" || !document.querySelectorAll) return false;
+  if (appState.viewMode !== "TREE" || appState.statusFilter !== "ALL") return false;
+
+  const rows = document.querySelectorAll("[data-word-row]");
+  let matchedRow = null;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].getAttribute("data-word-row") === wordLower) {
+      matchedRow = rows[i];
+      break;
+    }
+  }
+  if (!matchedRow) return false;
+
+  matchedRow.className = `row-state-${nextState} py-2 px-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs`;
+
+  const btns = matchedRow.querySelectorAll("[data-action='word-state']");
+  for (let b = 0; b < btns.length; b++) {
+    const btn = btns[b];
+    const targetSt = parseInt(btn.getAttribute("data-state") || "0", 10);
+    btn.setAttribute("aria-pressed", nextState === targetSt ? "true" : "false");
+    if (targetSt === 1) {
+      btn.className = `btn-tactile px-2 py-1 rounded border text-[11px] ${nextState === 1 ? "bg-slate-700 text-white border-slate-700 font-semibold" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"}`;
+    } else if (targetSt === 2) {
+      btn.className = `btn-tactile px-2 py-1 rounded border text-[11px] ${nextState === 2 ? "bg-amber-500 text-white border-amber-600 font-semibold" : "bg-white text-amber-800 border-slate-300 hover:bg-amber-50"}`;
+    } else if (targetSt === 3) {
+      btn.className = `btn-tactile px-2 py-1 rounded border text-[11px] ${nextState === 3 ? "bg-red-600 text-white border-red-700 font-semibold" : "bg-white text-red-700 border-slate-300 hover:bg-red-50"}`;
+    }
+  }
+
+  // Update parent tree card status & button without rebuilding card list
+  const cardEl = matchedRow.closest ? matchedRow.closest("[data-tree-card]") : null;
+  if (cardEl && appState.compiled) {
+    const treeId = cardEl.getAttribute("data-tree-card");
+    const tree = (appState.compiled.allTrees || []).find(tr => tr.treeId === treeId);
+    if (tree) {
+      let safeCnt = 0, fuzzyCnt = 0, blindCnt = 0;
+      tree.words.forEach(w => {
+        const s = getWordState(w.wordLower);
+        if (s === 1) safeCnt++; else if (s === 2) fuzzyCnt++; else if (s === 3) blindCnt++;
+      });
+      const totalW = tree.words.length;
+      const allSafe = safeCnt === totalW && totalW > 0;
+      const cardStateCls = allSafe ? "tree-card-done" : blindCnt > 0 ? "tree-card-blind" : fuzzyCnt > 0 ? "tree-card-issue" : "tree-card-normal";
+      cardEl.className = `${cardStateCls} border rounded-lg p-3.5 shadow-sm flex flex-col justify-between`;
+
+      const safeCounterEl = cardEl.querySelector("[data-tree-safe-count]");
+      if (safeCounterEl) safeCounterEl.textContent = `Safe ${safeCnt}/${totalW}`;
+
+      const wholeBtn = cardEl.querySelector("[data-action='tree-safe']");
+      if (wholeBtn) {
+        wholeBtn.className = `btn-tactile px-2.5 py-1 rounded text-xs font-semibold border ${allSafe ? "bg-emerald-700 text-white border-emerald-800" : "bg-slate-800 text-white border-slate-800 hover:bg-slate-700"}`;
+        wholeBtn.textContent = allSafe
+          ? (typeof t === "function" ? t("card.treeSafe.done") : "✓ 整树 Safe")
+          : (typeof t === "function" ? t("card.treeSafe.todo", { count: totalW }) : `🔘 整树 Safe (${totalW})`);
+      }
+    }
+  }
+
+  const telemetry = computeTelemetry();
+  renderHeaderAndScenes(telemetry);
+  renderDrawersAndToolbar(telemetry);
+  renderEngineeringDock(telemetry);
+  return true;
 }
 
 function setSingleWordState(wordLower, newState, fromFocus = false) {
@@ -310,33 +397,35 @@ function setSingleWordState(wordLower, newState, fromFocus = false) {
   saveSharedLedger();
 
   if (next === 3) {
-    showToast(`🔴→🔘 已截获盲区词「${wordLower}」，可一键抽入今日实战篮消化`, "red-buffer");
+    const gapLabel = typeof t === "function" ? t("status.gap") : "🔴 Gap";
+    showToast(`${gapLabel} 已标记「${wordLower}」，可抽入实战篮练习`, "red-buffer");
   }
 
   if (fromFocus) {
     stepFocusQueue(1, true);
+    renderAll();
+    return;
   }
-  renderAll();
+
+  if (!tryFastPatchSingleWordDom(wordLower, next)) {
+    renderAll();
+  }
 }
 
-/**
- * 1-Click Whole-Tree Safe Toggle ("🔘 整树稳了"):
- * Marks every word in the tree as Safe (1). If ALL words in the tree are already Safe (1),
- * clicking again resets them to Unchecked (0) for effortless undo!
- */
 function forceMarkWholeTreeSafe(treeId) {
-  const tree = (appState.compiled?.allTrees || []).find(t => t.treeId === treeId);
+  const tree = (appState.compiled?.allTrees || []).find(tr => tr.treeId === treeId);
   if (!tree) return;
   tree.words.forEach(w => {
     appState.ledger[w.wordLower] = 1;
   });
   saveSharedLedger();
-  showToast(`🔘 整树放行！已一次确权 ${tree.words.length} 个同簇考纲词`);
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
+  showToast(`${safeLabel} 已将整簇 ${tree.words.length} 个词标为掌握`);
   renderAll();
 }
 
 function toggleWholeTreeSafe(treeId) {
-  const tree = (appState.compiled?.allTrees || []).find(t => t.treeId === treeId);
+  const tree = (appState.compiled?.allTrees || []).find(tr => tr.treeId === treeId);
   if (!tree) return;
 
   const allAlreadySafe = tree.words.every(w => getWordState(w.wordLower) === 1);
@@ -355,19 +444,19 @@ function toggleWholeTreeSafe(treeId) {
   });
 
   saveSharedLedger();
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
   showToast(
     allAlreadySafe
-      ? `↩️ 已撤销「${tree.title.split("=")[0].trim()}」整树标记`
-      : `🔘 整树放行！已一次确权 ${tree.words.length} 个同簇考纲词`
+      ? `↩️ 已撤销「${tree.title.split("=")[0].trim()}」的整簇标记`
+      : `${safeLabel} 已将整簇 ${tree.words.length} 个词标为掌握`
   );
   renderAll();
 }
 
 function addTreeIssuesToBasket(treeId) {
-  const tree = (appState.compiled?.allTrees || []).find(t => t.treeId === treeId);
+  const tree = (appState.compiled?.allTrees || []).find(tr => tr.treeId === treeId);
   if (!tree) return;
 
-  // Prefer 🔴/🟡 words in this tree; if none marked yet, take unchecked words
   let candidates = tree.words.filter(w => {
     const st = getWordState(w.wordLower);
     return st === 2 || st === 3;
@@ -376,7 +465,7 @@ function addTreeIssuesToBasket(treeId) {
     candidates = tree.words.filter(w => getWordState(w.wordLower) === 0);
   }
   if (candidates.length === 0) {
-    showToast("该词簇全部词条均已稳了，无需入篮");
+    showToast("这簇词已经全部是 Safe，无需入篮");
     return;
   }
 
@@ -391,14 +480,10 @@ function addTreeIssuesToBasket(treeId) {
   appState.basketWords = Array.from(basketSet);
   appState.basketDrawerOpen = true;
   saveSharedLedger();
-  showToast(`🧺 已将 ${added} 个同树词条加入今日实战篮（当前共 ${appState.basketWords.length} 词）`);
+  showToast(`🧺 已把 ${added} 个同簇词加入实战篮（当前共 ${appState.basketWords.length} 词）`);
   renderAll();
 }
 
-/**
- * Step 2 of Daily SOP: Auto-draws 12–15 words (2–3 intact trees/clusters) from active chapter's 🔴/🟡 pool
- * (falls back to unchecked trees in active chapter if user hasn't flagged 🔴/🟡 yet!).
- */
 function drawSmartDailyBasket() {
   if (!appState.compiled) return;
   const TARGET_MIN = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
@@ -409,12 +494,10 @@ function drawSmartDailyBasket() {
     ? appState.compiled.allTrees
     : (appState.compiled.sceneTreesMap.get(appState.activeSceneId) || []);
 
-  // Pass 1: Collect 🔴 (3) and 🟡 (2) words grouped by tree so same-root siblings stay together!
   const chosen = [];
   const chosenSet = new Set();
 
   for (let pass = 0; pass < 3; pass++) {
-    // pass 0: 🔴/🟡 in active scene; pass 1: 🔴/🟡 across all scenes; pass 2: unchecked (0) in active scene
     const poolTrees = pass === 1 ? appState.compiled.allTrees : scopeTrees;
     for (let tIdx = 0; tIdx < poolTrees.length; tIdx++) {
       if (chosen.length >= TARGET_MIN) break;
@@ -436,7 +519,7 @@ function drawSmartDailyBasket() {
   }
 
   if (chosen.length === 0) {
-    showToast("🎉 当前词库已无待消化的盲区或未盘点词条！");
+    showToast("🎉 当前词库没有待练习的盲区词或未盘点词了！");
     return;
   }
 
@@ -444,13 +527,10 @@ function drawSmartDailyBasket() {
   appState.basketDrawerOpen = true;
   saveSharedLedger();
   const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
-  showToast(`🎯 已按派生树成串抽取 ${chosen.length} 个词装入实战篮，可直接复制去 ${chatTag} 聊天！`);
+  showToast(`🎯 已成串抽取 ${chosen.length} 个词入篮，可复制口令去 ${chatTag} 陪聊`);
   renderAll();
 }
 
-/**
- * Step 3 of Daily SOP: 1-Click Batch Verify ("✅ 本篮已消化 · 一键批量转稳")
- */
 function completeDailyBasketBatch() {
   if (appState.basketWords.length === 0) {
     showToast("当前实战篮为空，请先抽取或添加词条", "error");
@@ -463,7 +543,8 @@ function completeDailyBasketBatch() {
   appState.basketWords = [];
   appState.basketDrawerOpen = false;
   saveSharedLedger();
-  showToast(`✅ 销账完成！本轮 ${count} 个词已全部转为「🔘稳了」，存档码已同步更新`);
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
+  showToast(`✅ 本篮 ${count} 个词已全部标为 ${safeLabel}`);
   renderAll();
 }
 
@@ -480,7 +561,7 @@ function removeWordFromBasket(wordLower) {
 }
 
 /* ============================================================================
-   4. FILTERING, TELEMETRY & PROMPT GENERATION
+   4. FILTERING, TELEMETRY & EXPORT PROMPTS
    ============================================================================ */
 
 function computeTelemetry() {
@@ -552,11 +633,7 @@ function getFlatFocusQueue() {
 
 function syncFocusCursor() {
   const q = getFlatFocusQueue();
-  if (q.length === 0) {
-    appState.focusQueueIndex = 0;
-    return;
-  }
-  if (appState.focusQueueIndex >= q.length) {
+  if (q.length === 0 || appState.focusQueueIndex >= q.length) {
     appState.focusQueueIndex = 0;
   }
 }
@@ -566,42 +643,39 @@ function buildBasketChatPrompt() {
   if (!appState.compiled || appState.basketWords.length === 0) {
     const gMin = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
     const gMax = Math.max(gMin, typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15);
-    return `（实战篮当前为空：请先点击上方「🎯 抽 ${gMin}–${gMax} 词入篮」，或点任意派生树右上角的「+ 入篮」）`;
+    return `（实战篮当前为空：请先点上方「🎯 从本章盲区抽 ${gMin}–${gMax} 词入篮」，或点词簇卡片右上角的「+ 入篮」）`;
   }
 
   const basketSet = new Set(appState.basketWords);
   const grouped = [];
   appState.compiled.allTrees.forEach(tree => {
     const hits = tree.words.filter(w => basketSet.has(w.wordLower));
-    if (hits.length > 0) {
-      grouped.push({ tree, hits });
-    }
+    if (hits.length > 0) grouped.push({ tree, hits });
   });
 
   const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
   const sceneTheme = activeSceneMeta
-    ? `${activeSceneMeta.title}（推荐对话语境：${activeSceneMeta.chat_context}）`
-    : "跨场景综合语境（AI 系统架构 / 组织社会学 / 日常实战）";
+    ? `${activeSceneMeta.title}（建议语境：${activeSceneMeta.chat_context}）`
+    : "跨场景综合语境（系统工程 / 组织协作 / 日常对话）";
 
   const treeLines = grouped.map(({ tree, hits }) => {
     const wList = hits.map(h => {
       const st = getWordState(h.wordLower);
-      const tag = st === 3 ? "🔴盲区" : st === 2 ? "🟡夹生" : "⚪待学";
+      const tag = st === 3 ? "🔴Gap" : st === 2 ? "🟡Hazy" : "⚪New";
       return `  - [${tag}] **${h.word}** ${h.phonetic} (${h.meaning})`;
     }).join("\n");
     return `### ${tree.kindBadge}｜${tree.title}\n${wList}`;
   }).join("\n\n");
 
   return [
-    `# 今日 ${chatTag} 微批次实战篮（共 ${appState.basketWords.length} 词 · 词库：${MAHAVIVO_SOURCES[appState.activeDeckId].shortBadge}）`,
-    `> **当前场景锚点**：${sceneTheme}`,
+    `# 今日 ${chatTag} 实战篮词单（共 ${appState.basketWords.length} 词 · 词库：${MAHAVIVO_SOURCES[appState.activeDeckId].shortBadge}）`,
+    `> **场景方向**：${sceneTheme}`,
     ``,
     treeLines,
     ``,
-    `---`,
-    `**执行指令（请直接按以下两步带我推进，不要出枯燥完形填空题）：**`,
-    `1. **1分钟词根/词族快拆**：如果是派生树，用一句话点破词根内核 + 前后缀算子是怎么变出上面这串词的；如果是原生微簇，直接点出最易踩坑的熟词僻义或高频搭配。`,
-    `2. **轻松中英混聊（每次只自然嵌入 4–5 个词）**：围绕上方的「场景锚点」开启一段有意思的短对话或微型情景推演，让我先在语境里认熟它们（支持我随时发 ${chatTag} 解锁下一组，全部混熟后我就回看板一键销账！）。`
+    `**请按下面两步带我熟悉这组词（不用出完形填空题）：**`,
+    `1. **1 分钟拆词根**：如果是派生树，一句话讲清词根意思和前后缀怎么变出这串词；如果是原生微簇，直接点出容易记混的僻义或常见搭配。`,
+    `2. **中英混聊（每轮带入 4–5 个词）**：围绕上面的场景聊几句短对话，帮我在语境里把它们认熟（我发 ${chatTag} 就继续下一组）。`
   ].join("\n");
 }
 
@@ -613,7 +687,7 @@ function buildFullDiagnosticMarkdown(telemetry, saveKey) {
     const st = byScene[sc.id] || { verified: 0, total: 0, safe: 0, fuzzy: 0, blind: 0 };
     const issues = st.fuzzy + st.blind;
     const rate = st.verified > 0 ? `${Math.round((issues / st.verified) * 100)}%` : "未盘点";
-    return `- **${sc.title}**：已盘 ${st.verified}/${st.total} ｜ 🔘稳 ${st.safe} · 🟡夹 ${st.fuzzy} · 🔴盲 ${st.blind}（异常率 ${rate}）`;
+    return `- **${sc.title}**：已盘点 ${st.verified}/${st.total} ｜ 🔘 Safe ${st.safe} · 🟡 Hazy ${st.fuzzy} · 🔴 Gap ${st.blind}（待攻克率 ${rate}）`;
   }).join("\n");
 
   const issueTrees = [];
@@ -631,22 +705,22 @@ function buildFullDiagnosticMarkdown(telemetry, saveKey) {
   }
 
   return [
-    `# CET-4/6/TOEFL 场景×派生树全局诊断快照`,
-    `> 当前词库：**${deckMeta.title}**${appState.deltaOnly ? "（仅净增词模式）" : ""}`,
-    `> 总进度：已确权 **${totals.verified} / ${totals.total}**（🔘稳 ${totals.safe} · 🟡夹 ${totals.fuzzy} · 🔴盲 ${totals.blind}）`,
-    `> 2-bit 存档码：\`${saveKey}\``,
+    `# Redesigned-Couscous 词库进度快照`,
+    `> 当前词库：**${deckMeta.title}**${appState.deltaOnly ? "（仅看净增词）" : ""}`,
+    `> 总进度：已盘点 **${totals.verified} / ${totals.total}**（🔘 Safe ${totals.safe} · 🟡 Hazy ${totals.fuzzy} · 🔴 Gap ${totals.blind}）`,
+    `> 进度存档码：\`${saveKey}\``,
     ``,
-    `## 1. 十二大场景章盘点进度`,
+    `## 1. 各场景章节进度`,
     sceneLines,
     ``,
-    `## 2. 已截获的 🟡夹生 / 🔴盲区 派生树汇总（共 ${issueTrees.length} 组）`,
-    issueTrees.length > 0 ? issueTrees.slice(0, 80).join("\n") : "- （当前暂无标记为 🟡 或 🔴 的词条）",
-    issueTrees.length > 80 ? `\n- …其余 ${issueTrees.length - 80} 组已省略，建议通过顶部「🎯 抽 12–15 词实战篮」分批消化` : ""
+    `## 2. 当前 Hazy / Gap 词簇汇总（共 ${issueTrees.length} 组）`,
+    issueTrees.length > 0 ? issueTrees.slice(0, 80).join("\n") : "- （当前没有标记为 Hazy 或 Gap 的词条）",
+    issueTrees.length > 80 ? `\n- …其余 ${issueTrees.length - 80} 组已省略` : ""
   ].join("\n");
 }
 
 /* ============================================================================
-   5. UI RENDERING
+   5. UI RENDERING (FULL QUOTE ESCAPE + NON-STACKING TOAST)
    ============================================================================ */
 
 function escapeHtml(str) {
@@ -654,14 +728,20 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function showToast(message, variant = "neutral") {
   const container = document.getElementById("toast-container");
   if (!container) return;
-  const toast = document.createElement("div");
 
+  // Fixes Audit P3-9: cap active toasts at 2 so rapid clicks never stack endlessly
+  if (container.children && container.children.length >= 2) {
+    try { container.firstElementChild.remove(); } catch (_) {}
+  }
+
+  const toast = document.createElement("div");
   let cls = "bg-slate-900 text-white border-slate-700";
   if (variant === "red-buffer") cls = "bg-slate-800 text-slate-100 border-l-4 border-l-red-500 border-slate-600";
   else if (variant === "error") cls = "bg-red-900 text-red-50 border-red-700";
@@ -672,8 +752,8 @@ function showToast(message, variant = "neutral") {
 
   setTimeout(() => {
     toast.style.opacity = "0";
-    setTimeout(() => toast.remove(), 220);
-  }, 2500);
+    setTimeout(() => { try { toast.remove(); } catch (_) {} }, 220);
+  }, 2400);
 }
 
 function copyTextSafe(text, successMsg) {
@@ -702,16 +782,16 @@ function renderSourceBadge() {
   const count = appState.compiled ? appState.compiled.sortedWords.length : 0;
   if (appState.sourceMode === "loading") {
     el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-amber-50 border border-amber-300 text-amber-800";
-    el.textContent = "☁️ 正在拉取 mahavivo 词库...";
+    el.textContent = typeof t === "function" ? t("header.source.loading") : "☁️ 正在拉取词库...";
   } else if (appState.sourceMode === "mahavivo_live") {
     el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-emerald-50 border border-emerald-300 text-emerald-800";
-    el.textContent = `✅ mahavivo 全量已烘焙 · ${count} 词`;
+    el.textContent = typeof t === "function" ? t("header.source.baked", { count }) : `✅ 全量词库 · ${count} 词`;
   } else if (appState.sourceMode === "local_upload") {
     el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-emerald-50 border border-emerald-300 text-emerald-800";
-    el.textContent = `📂 本地词表已挂载 · ${count} 词`;
+    el.textContent = typeof t === "function" ? t("header.source.local", { count }) : `📂 本地词表 · ${count} 词`;
   } else {
     el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200";
-    el.textContent = `📦 内置考纲精选 (${count}词) · 点此联网拉全量`;
+    el.textContent = typeof t === "function" ? t("header.source.seed", { count }) : `📦 内置词库 (${count} 词)`;
   }
 }
 
@@ -723,17 +803,20 @@ function renderHeaderAndScenes(telemetry) {
     deckSelect.value = appState.activeDeckId;
   }
 
-  // Delta filter button visibility (useful on CET6 and TOEFL full decks)
   const deltaBtn = document.getElementById("btn-delta-toggle");
-  if (appState.activeDeckId === "cet6" || appState.activeDeckId === "toefl") {
-    deltaBtn.classList.remove("hidden");
-    const label = appState.activeDeckId === "cet6" ? (typeof t === "function" ? t("header.delta.cet6") : "✨ 仅看六级净增词") : (typeof t === "function" ? t("header.delta.toefl") : "✨ 仅看托福净增词");
-    deltaBtn.textContent = label;
-    deltaBtn.className = appState.deltaOnly
-      ? "btn-tactile text-xs px-2.5 py-1 rounded font-semibold bg-slate-800 text-white border border-slate-800"
-      : "btn-tactile text-xs px-2.5 py-1 rounded font-medium bg-white text-slate-700 border border-slate-300 hover:bg-slate-100";
-  } else {
-    deltaBtn.classList.add("hidden");
+  if (deltaBtn) {
+    if (appState.activeDeckId === "cet6" || appState.activeDeckId === "toefl") {
+      deltaBtn.classList.remove("hidden");
+      deltaBtn.setAttribute("aria-pressed", appState.deltaOnly ? "true" : "false");
+      deltaBtn.textContent = appState.activeDeckId === "cet6"
+        ? (typeof t === "function" ? t("header.delta.cet6") : "✨ 仅看六级净增词")
+        : (typeof t === "function" ? t("header.delta.toefl") : "✨ 仅看托福净增词");
+      deltaBtn.className = appState.deltaOnly
+        ? "btn-tactile text-xs px-2.5 py-1 rounded font-semibold bg-slate-800 text-white border border-slate-800"
+        : "btn-tactile text-xs px-2.5 py-1 rounded font-medium bg-white text-slate-700 border border-slate-300 hover:bg-slate-100";
+    } else {
+      deltaBtn.classList.add("hidden");
+    }
   }
 
   renderSourceBadge();
@@ -743,6 +826,7 @@ function renderHeaderAndScenes(telemetry) {
   document.getElementById("stat-safe").textContent = totals.safe;
   document.getElementById("stat-fuzzy").textContent = totals.fuzzy;
   document.getElementById("stat-blind").textContent = totals.blind;
+
   const activeWordSet = new Set((appState.compiled?.sortedWords || []).map(w => w.wordLower));
   let scarInDeck = 0;
   if (appState.scarSet) {
@@ -752,15 +836,20 @@ function renderHeaderAndScenes(telemetry) {
   if (statScarsEl) statScarsEl.textContent = scarInDeck;
   const countScarsPill = document.getElementById("count-scars-pill");
   if (countScarsPill) countScarsPill.textContent = scarInDeck;
+
   const soundBtnTop = document.getElementById("btn-sound-toggle");
-  if (soundBtnTop) soundBtnTop.textContent = appState.soundEnabled ? (typeof t === "function" ? t("header.sound.on") : "🔊 音效") : (typeof t === "function" ? t("header.sound.off") : "🔇 静音");
+  if (soundBtnTop) {
+    soundBtnTop.setAttribute("aria-pressed", appState.soundEnabled ? "true" : "false");
+    soundBtnTop.textContent = appState.soundEnabled
+      ? (typeof t === "function" ? t("header.sound.on") : "🔊 音效")
+      : (typeof t === "function" ? t("header.sound.off") : "🔇 静音");
+  }
   const themeSelect = document.getElementById("theme-mode-selector");
   if (themeSelect && themeSelect.value !== appState.themeMode) {
     themeSelect.value = appState.themeMode;
   }
   document.getElementById("basket-count-badge").textContent = appState.basketWords.length;
 
-  // Render 12 Scene Chapter Cards
   const sceneGrid = document.getElementById("scene-chapters-grid");
   const scenes = window.SCENE_CHAPTERS_META || [];
   sceneGrid.innerHTML = scenes.map(sc => {
@@ -780,13 +869,16 @@ function renderHeaderAndScenes(telemetry) {
 
     return `
       <button
-        onclick="setActiveScene('${sc.id}')"
+        type="button"
+        data-action="select-scene"
+        data-scene-id="${escapeHtml(sc.id)}"
+        aria-pressed="${isActive ? "true" : "false"}"
         class="btn-tactile text-left rounded-md p-2 border ${cardCls}"
         title="${escapeHtml(sc.subtitle)}"
       >
         <div class="flex items-center justify-between gap-1">
-          <span class="font-mono-tech text-[11px] font-bold">${sc.code}</span>
-          <span class="font-mono-tech text-[10px] ${issues > 0 && !isActive ? 'text-red-600 font-semibold' : subCls}">
+          <span class="font-mono-tech text-[11px] font-bold">${escapeHtml(sc.code)}</span>
+          <span class="font-mono-tech text-[10px] ${issues > 0 && !isActive ? "text-red-600 font-semibold" : subCls}">
             ${issues > 0 ? `🟡🔴${issues}` : `${st.verified}/${st.total}`}
           </span>
         </div>
@@ -803,14 +895,16 @@ function renderHeaderAndScenes(telemetry) {
 
 function renderDrawersAndToolbar(telemetry) {
   const { totals } = telemetry;
-  // Daily Basket Drawer
   const basketDrawer = document.getElementById("daily-basket-drawer");
   basketDrawer.classList.toggle("hidden", !appState.basketDrawerOpen);
+  const basketBtn = document.getElementById("btn-basket-drawer");
+  if (basketBtn) basketBtn.setAttribute("aria-expanded", appState.basketDrawerOpen ? "true" : "false");
+
   if (appState.basketDrawerOpen) {
     document.getElementById("basket-prompt-textarea").value = buildBasketChatPrompt();
     const chipsBox = document.getElementById("basket-word-chips");
     if (appState.basketWords.length === 0) {
-      chipsBox.innerHTML = `<span class="text-xs text-slate-500">${escapeHtml(typeof t === "function" ? t("basket.empty.hint") : "篮内暂无词条，点上方按钮一键装填。")}</span>`;
+      chipsBox.innerHTML = `<span class="text-xs text-slate-500">${escapeHtml(typeof t === "function" ? t("basket.empty.hint") : "篮里还没词，点上方按钮就能装进来。")}</span>`;
     } else {
       chipsBox.innerHTML = appState.basketWords.map(wLower => {
         const st = getWordState(wLower);
@@ -819,21 +913,20 @@ function renderDrawersAndToolbar(telemetry) {
         return `
           <span class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-300 text-xs font-mono-tech text-slate-800">
             <span>${dot}${scar} ${escapeHtml(wLower)}</span>
-            <button onclick="removeWordFromBasket('${escapeHtml(wLower)}')" class="text-slate-400 hover:text-red-600 ml-0.5" title="移出实战篮">×</button>
+            <button type="button" data-action="basket-remove" data-word="${escapeHtml(wLower)}" aria-label="从实战篮移除 ${escapeHtml(wLower)}" class="text-slate-400 hover:text-red-600 ml-0.5" title="移出实战篮">×</button>
           </span>
         `;
       }).join("");
     }
   }
 
-  // Chapter 00 Affix Operators Drawer
   const affixDrawer = document.getElementById("affix-cheat-drawer");
   affixDrawer.classList.toggle("hidden", !appState.affixDrawerOpen);
 
-  // Toolbar pills
   const pill = (id, active) => {
     const el = document.getElementById(id);
     if (!el) return;
+    el.setAttribute("aria-pressed", active ? "true" : "false");
     el.className = active
       ? "btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold border bg-slate-800 text-white border-slate-800"
       : "btn-tactile px-2.5 py-1.5 rounded text-xs font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100";
@@ -844,33 +937,45 @@ function renderDrawersAndToolbar(telemetry) {
   pill("btn-status-unchecked", appState.statusFilter === "UNCHECKED");
   pill("btn-status-issues", appState.statusFilter === "ISSUES");
   pill("btn-status-scars", appState.statusFilter === "SCARS");
-  const bossBtn = document.getElementById("btn-boss-guard-toggle");
-  if (bossBtn) {
-    bossBtn.className = appState.treeBossGuardEnabled
-      ? "btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-800"
-      : "btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white text-slate-600 border border-slate-300 hover:bg-slate-100";
-    bossBtn.textContent = appState.treeBossGuardEnabled
-      ? (typeof t === "function" ? t("toolbar.bossGuard.on") : "🛡️ 大树3词守门: 开")
-      : (typeof t === "function" ? t("toolbar.bossGuard.off") : "🛡️ 大树守门: 关");
-    if (typeof t === "function") bossBtn.setAttribute("title", t("toolbar.bossGuard.tooltip"));
-  }
   pill("btn-kind-all", appState.treeKindFilter === "ALL");
   pill("btn-kind-root", appState.treeKindFilter === "ROOT_ONLY");
   pill("btn-kind-native", appState.treeKindFilter === "NATIVE_ONLY");
 
+  const bossBtn = document.getElementById("btn-boss-guard-toggle");
+  if (bossBtn) {
+    bossBtn.setAttribute("aria-pressed", appState.treeBossGuardEnabled ? "true" : "false");
+    bossBtn.className = appState.treeBossGuardEnabled
+      ? "btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-800"
+      : "btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white text-slate-600 border border-slate-300 hover:bg-slate-100";
+    bossBtn.textContent = appState.treeBossGuardEnabled
+      ? (typeof t === "function" ? t("toolbar.bossGuard.on") : "🛡️ 词簇守门: 开")
+      : (typeof t === "function" ? t("toolbar.bossGuard.off") : "🛡️ 词簇守门: 关");
+    if (typeof t === "function") bossBtn.setAttribute("title", t("toolbar.bossGuard.tooltip"));
+  }
+
   document.getElementById("count-unchecked-pill").textContent = totals.unchecked;
   document.getElementById("count-issues-pill").textContent = totals.fuzzy + totals.blind;
 
+  const blindBtn = document.getElementById("btn-blind-meaning");
+  if (blindBtn) blindBtn.setAttribute("aria-pressed", appState.blindMeaningMode ? "true" : "false");
   document.getElementById("label-blind-meaning").textContent = appState.blindMeaningMode
     ? (typeof t === "function" ? t("toolbar.blindMeaning.show") : "显示中文释义")
     : (typeof t === "function" ? t("toolbar.blindMeaning.hide") : "遮罩中文自测");
 
-  document.getElementById("btn-mode-tree").className = appState.viewMode === "TREE"
-    ? "btn-tactile px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-white"
-    : "btn-tactile px-3 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100";
-  document.getElementById("btn-mode-focus").className = appState.viewMode === "FOCUS"
-    ? "btn-tactile px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-white"
-    : "btn-tactile px-3 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100";
+  const treeModeBtn = document.getElementById("btn-mode-tree");
+  const focusModeBtn = document.getElementById("btn-mode-focus");
+  if (treeModeBtn) {
+    treeModeBtn.setAttribute("aria-pressed", appState.viewMode === "TREE" ? "true" : "false");
+    treeModeBtn.className = appState.viewMode === "TREE"
+      ? "btn-tactile px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-white"
+      : "btn-tactile px-3 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100";
+  }
+  if (focusModeBtn) {
+    focusModeBtn.setAttribute("aria-pressed", appState.viewMode === "FOCUS" ? "true" : "false");
+    focusModeBtn.className = appState.viewMode === "FOCUS"
+      ? "btn-tactile px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-white"
+      : "btn-tactile px-3 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100";
+  }
 }
 
 function renderTreeCardsView(filteredTrees) {
@@ -879,6 +984,20 @@ function renderTreeCardsView(filteredTrees) {
 
   const visibleTrees = filteredTrees.slice(0, appState.treePageLimit);
   const remainingCount = filteredTrees.length - visibleTrees.length;
+
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
+  const hazyLabel = typeof t === "function" ? t("status.hazy") : "🟡 Hazy";
+  const gapLabel  = typeof t === "function" ? t("status.gap")  : "🔴 Gap";
+  const missLabel = typeof t === "function" ? t("status.miss") : "⚡ Miss";
+
+  const tipSpeak    = escapeHtml(typeof t === "function" ? t("card.word.speakTooltip") : "播放真人词典发音");
+  const tipScar     = escapeHtml(typeof t === "function" ? t("card.word.scarTooltip")  : "曾答错或看过提示（点击可清除）");
+  const tipSafe     = escapeHtml(typeof t === "function" ? t("card.word.safeTooltip")  : "认识且用法清楚");
+  const tipFuzzy    = escapeHtml(typeof t === "function" ? t("card.word.fuzzyTooltip") : "眼熟但拿不准");
+  const tipBlind    = escapeHtml(typeof t === "function" ? t("card.word.blindTooltip") : "完全陌生");
+  const tipTreeSafe = escapeHtml(typeof t === "function" ? t("card.treeSafe.tooltip")  : "整树标为 Safe（再点可撤销）");
+  const tipAddBsk   = escapeHtml(typeof t === "function" ? t("card.addBasket.tooltip") : "加入今日实战篮");
+  const lblAddBsk   = escapeHtml(typeof t === "function" ? t("card.addBasket.label")   : "+ 入篮");
 
   container.innerHTML = visibleTrees.map(tree => {
     const totalW = tree.words.length;
@@ -925,29 +1044,29 @@ function renderTreeCardsView(filteredTrees) {
           const bBlind = st === 3 ? "bg-red-600 text-white border-red-700 font-semibold" : "bg-white text-red-700 border-slate-300 hover:bg-red-50";
 
           return `
-            <div class="row-state-${st} py-2 px-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div data-word-row="${escapeHtml(w.wordLower)}" class="row-state-${st} py-2 px-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button onclick="speakEnglishWord('${escapeHtml(w.word)}', event)" class="text-slate-400 hover:text-slate-800 text-xs" title="${escapeHtml(typeof t === "function" ? t("card.word.speakTooltip") : "系统离线发音")}">🔊</button>
+                  <button type="button" data-action="speak-word" data-word="${escapeHtml(w.word)}" aria-label="朗读 ${escapeHtml(w.word)}" class="text-slate-400 hover:text-slate-800 text-xs" title="${tipSpeak}">🔊</button>
                   <span class="text-sm font-bold text-slate-900">${escapeHtml(w.word)}</span>
                   ${w.phonetic ? `<span class="font-mono-tech text-[11px] text-slate-500">${escapeHtml(w.phonetic)}</span>` : ""}
                   <span class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded border ${badgeColor}">${escapeHtml(w.badge)}</span>
-                  ${(appState.scarSet && appState.scarSet.has(w.wordLower)) ? `<button onclick="clearSingleWordScar('${escapeHtml(w.wordLower)}', event)" class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded bg-orange-100 text-orange-800 border border-orange-300 hover:bg-orange-200" title="${escapeHtml(typeof t === "function" ? t("card.word.scarTooltip") : "曾答错或看提示（点击可消除橙标）")}">⚡曾错</button>` : ""}
+                  ${(appState.scarSet && appState.scarSet.has(w.wordLower)) ? `<button type="button" data-action="clear-scar" data-word="${escapeHtml(w.wordLower)}" class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded bg-orange-100 text-orange-800 border border-orange-300 hover:bg-orange-200" title="${tipScar}">${escapeHtml(missLabel)}</button>` : ""}
                 </div>
                 ${showMeaning ? `
-                  <div onclick="toggleWordPeek('${escapeHtml(w.wordLower)}')" class="text-slate-600 mt-0.5 leading-snug cursor-pointer">
+                  <div data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="text-slate-600 mt-0.5 leading-snug cursor-pointer">
                     ${escapeHtml(w.meaning)}
                   </div>
                 ` : `
-                  <button onclick="toggleWordPeek('${escapeHtml(w.wordLower)}')" class="mt-0.5 text-[11px] font-mono-tech text-slate-400 hover:text-slate-700">
+                  <button type="button" data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="mt-0.5 text-[11px] font-mono-tech text-slate-400 hover:text-slate-700">
                     [点击翻看释义]
                   </button>
                 `}
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button onclick="setSingleWordState('${escapeHtml(w.wordLower)}', 1, false)" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bSafe}" title="${escapeHtml(typeof t === "function" ? t("card.word.safeTooltip") : "秒认且用法清晰")}">🔘稳</button>
-                <button onclick="setSingleWordState('${escapeHtml(w.wordLower)}', 2, false)" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bFuzzy}" title="${escapeHtml(typeof t === "function" ? t("card.word.fuzzyTooltip") : "眼熟但拿不准搭配/僻义")}">🟡夹</button>
-                <button onclick="setSingleWordState('${escapeHtml(w.wordLower)}', 3, false)" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bBlind}" title="${escapeHtml(typeof t === "function" ? t("card.word.blindTooltip") : "完全陌生，截获入桶")}">🔴盲</button>
+              <div class="flex items-center gap-1 shrink-0 font-mono-tech">
+                <button type="button" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="1" aria-pressed="${st === 1 ? "true" : "false"}" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bSafe}" title="${tipSafe}">${escapeHtml(safeLabel)}</button>
+                <button type="button" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="2" aria-pressed="${st === 2 ? "true" : "false"}" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bFuzzy}" title="${tipFuzzy}">${escapeHtml(hazyLabel)}</button>
+                <button type="button" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="3" aria-pressed="${st === 3 ? "true" : "false"}" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bBlind}" title="${tipBlind}">${escapeHtml(gapLabel)}</button>
               </div>
             </div>
           `;
@@ -955,32 +1074,42 @@ function renderTreeCardsView(filteredTrees) {
       </div>
     `;
 
+    const wholeBtnText = allSafe
+      ? (typeof t === "function" ? t("card.treeSafe.done") : "✓ 整树 Safe")
+      : (typeof t === "function" ? t("card.treeSafe.todo", { count: totalW }) : `🔘 整树 Safe (${totalW})`);
+
     return `
-      <article class="${cardStateCls} border rounded-lg p-3.5 shadow-sm flex flex-col justify-between">
+      <article data-tree-card="${escapeHtml(tree.treeId)}" class="${cardStateCls} border rounded-lg p-3.5 shadow-sm flex flex-col justify-between">
         <div>
           <div class="flex items-start justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">${escapeHtml(tree.sceneId)}</span>
               <span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700">${escapeHtml(tree.kindBadge)}</span>
-              <span class="font-mono-tech text-[11px] text-slate-500">已稳 ${safeCnt}/${totalW}</span>
+              <span data-tree-safe-count class="font-mono-tech text-[11px] text-slate-500">Safe ${safeCnt}/${totalW}</span>
             </div>
             <div class="flex items-center gap-1.5">
               <button
-                onclick="toggleWholeTreeSafe('${escapeHtml(tree.treeId)}')"
-                class="btn-tactile px-2.5 py-1 rounded text-xs font-semibold border ${allSafe ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-slate-800 text-white border-slate-800 hover:bg-slate-700'}"
-                title="${escapeHtml(typeof t === "function" ? t("card.treeSafe.tooltip") : "认识这棵树下的派生词即可一键整树放行（再次点击可撤销）")}"
+                type="button"
+                data-action="tree-safe"
+                data-tree-id="${escapeHtml(tree.treeId)}"
+                class="btn-tactile px-2.5 py-1 rounded text-xs font-semibold border ${allSafe ? "bg-emerald-700 text-white border-emerald-800" : "bg-slate-800 text-white border-slate-800 hover:bg-slate-700"}"
+                title="${tipTreeSafe}"
               >
-                ${allSafe ? "✓ 整树已稳" : `🔘 整树稳了 (${totalW})`}
+                ${escapeHtml(wholeBtnText)}
               </button>
               <button
-                onclick="addTreeIssuesToBasket('${escapeHtml(tree.treeId)}')"
+                type="button"
+                data-action="tree-basket"
+                data-tree-id="${escapeHtml(tree.treeId)}"
                 class="btn-tactile px-2 py-1 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"
-                title="${escapeHtml(typeof t === "function" ? t("card.addBasket.tooltip") : "将该树的黄/红盲区词（或待学词）加入今日实战篮")}"
+                title="${tipAddBsk}"
               >
-                + 入篮
+                ${lblAddBsk}
               </button>
               <button
-                onclick="toggleTreeCollapse('${escapeHtml(tree.treeId)}')"
+                type="button"
+                data-action="tree-collapse"
+                data-tree-id="${escapeHtml(tree.treeId)}"
                 class="btn-tactile px-2 py-1 rounded text-xs font-mono-tech bg-white border border-slate-300 text-slate-600 hover:bg-slate-100"
               >
                 ${isCollapsed ? `展开(${wordsToShow.length})` : "收起"}
@@ -1001,7 +1130,7 @@ function renderTreeCardsView(filteredTrees) {
   if (remainingCount > 0) {
     loadMoreBox.classList.remove("hidden");
     document.getElementById("btn-load-more-trees").textContent =
-      `展开更多派生树 / 词簇（剩余 ${remainingCount} 组）`;
+      typeof t === "function" ? t("workspace.loadMore", { count: remainingCount }) : `展开更多词簇（剩余 ${remainingCount} 组）`;
   } else {
     loadMoreBox.classList.add("hidden");
   }
@@ -1016,8 +1145,11 @@ function renderFocusCardView() {
   }
   syncFocusCursor();
   const { wordObj, tree } = queue[appState.focusQueueIndex];
-  const st = getWordState(wordObj.wordLower);
   const isRevealed = appState.focusRevealed || !appState.blindMeaningMode;
+
+  const focusSafe = escapeHtml(typeof t === "function" ? t("focus.btn.safe") : "[1] 🔘 Safe");
+  const focusHazy = escapeHtml(typeof t === "function" ? t("focus.btn.hazy") : "[2] 🟡 Hazy");
+  const focusGap  = escapeHtml(typeof t === "function" ? t("focus.btn.gap")  : "[3] 🔴 Gap");
 
   focusContainer.innerHTML = `
     <div class="bg-white border border-slate-300 rounded-xl p-6 sm:p-8 shadow-sm">
@@ -1026,11 +1158,12 @@ function renderFocusCardView() {
           <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">${escapeHtml(tree.sceneId)}</span>
           <span>${escapeHtml(tree.kindBadge)} · ${escapeHtml(tree.title)}</span>
         </div>
-        <span>极速队列 ${appState.focusQueueIndex + 1} / ${queue.length}</span>
+        <span>单卡进度 ${appState.focusQueueIndex + 1} / ${queue.length}</span>
       </div>
 
-      <div onclick="toggleFocusReveal()" class="cursor-pointer py-8 text-center select-none">
-        <div class="flex items-center justify-center gap-2">
+      <div data-action="focus-reveal" class="cursor-pointer py-8 text-center select-none">
+        <div class="flex items-center justify-center gap-2.5">
+          <button type="button" data-action="speak-word" data-word="${escapeHtml(wordObj.word)}" aria-label="朗读 ${escapeHtml(wordObj.word)}" class="text-slate-500 hover:text-slate-900 text-lg" title="播放单词发音">🔊</button>
           <span class="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">${escapeHtml(wordObj.word)}</span>
           <span class="font-mono-tech text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700">${escapeHtml(wordObj.badge)}</span>
         </div>
@@ -1040,33 +1173,33 @@ function renderFocusCardView() {
           <div class="mt-6 text-left bg-slate-50 border border-slate-300 rounded-lg p-4 space-y-2 max-w-xl mx-auto">
             <div class="text-sm font-semibold text-slate-900">${escapeHtml(wordObj.meaning)}</div>
             <div class="text-xs text-slate-600 pt-2 border-t border-slate-200">
-              所属派生树 / 微簇：<strong>${escapeHtml(tree.title)}</strong>
+              所属词簇：<strong>${escapeHtml(tree.title)}</strong>
               ${tree.subtitle ? `<br/>${escapeHtml(tree.subtitle)}` : ""}
             </div>
           </div>
         ` : `
           <div class="mt-6 max-w-md mx-auto py-4 px-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs font-mono-tech text-slate-500">
-            [点击卡片 或 按 Space 键翻看释义与同根树]
+            [点击卡片 或 按 Space 翻看释义]
           </div>
         `}
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-4 border-t border-slate-200">
-        <button onclick="setSingleWordState('${escapeHtml(wordObj.wordLower)}', 1, true)" class="btn-tactile py-3 px-4 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-semibold">
-          [1] 🔘 稳了放行
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-4 border-t border-slate-200 font-mono-tech">
+        <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="1" class="btn-tactile py-3 px-4 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-semibold">
+          ${focusSafe}
         </button>
-        <button onclick="setSingleWordState('${escapeHtml(wordObj.wordLower)}', 2, true)" class="btn-tactile py-3 px-4 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs sm:text-sm font-semibold">
-          [2] 🟡 夹生留存
+        <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="2" class="btn-tactile py-3 px-4 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs sm:text-sm font-semibold">
+          ${focusHazy}
         </button>
-        <button onclick="setSingleWordState('${escapeHtml(wordObj.wordLower)}', 3, true)" class="btn-tactile py-3 px-4 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-900 text-xs sm:text-sm font-semibold">
-          [3] 🔴 大红按钮截获
+        <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="3" class="btn-tactile py-3 px-4 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-900 text-xs sm:text-sm font-semibold">
+          ${focusGap}
         </button>
       </div>
 
       <div class="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-xs font-mono-tech text-slate-500">
-        <button onclick="stepFocusQueue(-1, false)" class="btn-tactile px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">← 上一词</button>
+        <button type="button" onclick="stepFocusQueue(-1, false)" class="btn-tactile px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">← 上一词</button>
         <span>快捷键：Space 翻牌 · 1/2/3 标记 · ←/→ 切换</span>
-        <button onclick="stepFocusQueue(1, false)" class="btn-tactile px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">下一词 →</button>
+        <button type="button" onclick="stepFocusQueue(1, false)" class="btn-tactile px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">下一词 →</button>
       </div>
     </div>
   `;
@@ -1083,7 +1216,7 @@ function renderEngineeringDock(telemetry) {
   }
   const sharedCount = Object.keys(appState.ledger).length;
   document.getElementById("save-key-meta").textContent =
-    `跨词库共享已标: ${sharedCount} 词 ｜ 当前包存档码: ${byteLen + 1} Bytes (${saveKey.length} chars)`;
+    `跨词库已盘点: ${sharedCount} 词 ｜ 编码长度: ${byteLen + 1} Bytes (${saveKey.length} chars)`;
 
   document.getElementById("export-markdown-box").value = buildFullDiagnosticMarkdown(telemetry, saveKey);
 
@@ -1091,10 +1224,13 @@ function renderEngineeringDock(telemetry) {
     const btn = document.getElementById(`dock-tab-${tab}`);
     const panel = document.getElementById(`dock-panel-${tab}`);
     const active = appState.activeDockTab === tab;
-    btn.className = active
-      ? "btn-tactile px-3 py-1.5 rounded text-xs font-semibold border bg-slate-800 text-white border-slate-800"
-      : "btn-tactile px-3 py-1.5 rounded text-xs font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100";
-    panel.classList.toggle("hidden", !active);
+    if (btn) {
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.className = active
+        ? "btn-tactile px-3 py-1.5 rounded text-xs font-semibold border bg-slate-800 text-white border-slate-800"
+        : "btn-tactile px-3 py-1.5 rounded text-xs font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100";
+    }
+    if (panel) panel.classList.toggle("hidden", !active);
   });
 }
 
@@ -1107,11 +1243,11 @@ function renderAll() {
   const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
   const sceneText = activeSceneMeta
     ? `${activeSceneMeta.title}（${activeSceneMeta.subtitle}）`
-    : "全部 12 大场景章节总览";
+    : "全部 12 个场景章节";
 
-  const wordCountInFiltered = filteredTrees.reduce((acc, t) => acc + t.words.length, 0);
+  const wordCountInFiltered = filteredTrees.reduce((acc, tr) => acc + tr.words.length, 0);
   document.getElementById("filter-summary-line").textContent =
-    `${sceneText} · 共 ${filteredTrees.length} 组派生树/微簇（涵盖 ${wordCountInFiltered} 词）`;
+    `${sceneText} · 共 ${filteredTrees.length} 组词簇（${wordCountInFiltered} 词）`;
 
   const treeBox = document.getElementById("view-tree-wrapper");
   const focusBox = document.getElementById("view-focus-container");
@@ -1138,7 +1274,7 @@ function renderAll() {
 }
 
 /* ============================================================================
-   6. EVENT HANDLERS
+   6. EVENT HANDLERS & DELEGATED LISTENERS
    ============================================================================ */
 
 function resolveIsDarkTheme(mode) {
@@ -1175,7 +1311,7 @@ function handleThemeModeChange(event) {
     dark: typeof t === "function" ? t("header.theme.dark") : "黑暗",
     system: typeof t === "function" ? t("header.theme.system") : "系统"
   };
-  showToast(`🌓 色彩模式已切换为：${labelMap[val]}`);
+  showToast(`🌓 色调已切为：${labelMap[val]}`);
   renderAll();
 }
 
@@ -1266,7 +1402,7 @@ function copyBasketPrompt() {
   const gMin = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
   const gMax = Math.max(gMin, typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15);
   const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
-  copyTextSafe(buildBasketChatPrompt(), `📋 今日 ${gMin}–${gMax} 词 ${chatTag} 陪聊指令已复制！`);
+  copyTextSafe(buildBasketChatPrompt(), `📋 已复制 ${gMin}–${gMax} 词 ${chatTag} 陪聊口令`);
 }
 
 function toggleFocusReveal() {
@@ -1296,7 +1432,7 @@ function scrollToMahavivoDock() {
 function copySaveKey() {
   const sortedWords = appState.compiled ? appState.compiled.sortedWords : [];
   const key = encodeDeckSaveKey(appState.activeDeckId, sortedWords, appState.ledger);
-  copyTextSafe(key, "🔑 存档码已复制到剪贴板");
+  copyTextSafe(key, "🔑 存档码已复制");
 }
 
 function importSaveKeyFromInput() {
@@ -1310,7 +1446,7 @@ function importSaveKeyFromInput() {
     }
     const words = appState.compiled ? appState.compiled.sortedWords : [];
     if (words.length !== count) {
-      throw new Error(`存档码包含 ${count} 词，而当前加载的词库版本为 ${words.length} 词（请先同步对应全量词表）`);
+      throw new Error(`存档码包含 ${count} 词，而当前词库为 ${words.length} 词（请先切换或同步对应词表）`);
     }
     for (let i = 0; i < count; i++) {
       const wKey = words[i].wordLower;
@@ -1319,7 +1455,7 @@ function importSaveKeyFromInput() {
     }
     saveSharedLedger();
     renderAll();
-    showToast("✅ 存档码恢复成功，跨词库共享账本已更新");
+    showToast("✅ 存档码已恢复");
   } catch (err) {
     showToast(`❌ 导入失败：${err.message}`, "error");
   }
@@ -1351,13 +1487,13 @@ function handleResetProgressClick() {
   });
   saveSharedLedger();
   renderAll();
-  showToast("🔘 当前词包进度已重置为未盘点");
+  showToast("当前词包进度已清空");
 }
 
 function copyDiagnosticPayload() {
   const telemetry = computeTelemetry();
   const saveKey = encodeDeckSaveKey(appState.activeDeckId, appState.compiled?.sortedWords || [], appState.ledger);
-  copyTextSafe(buildFullDiagnosticMarkdown(telemetry, saveKey), "📋 全局诊断报告已复制");
+  copyTextSafe(buildFullDiagnosticMarkdown(telemetry, saveKey), "📋 Markdown 汇总已复制");
 }
 
 function downloadDiagnosticMarkdown() {
@@ -1373,7 +1509,7 @@ function downloadDiagnosticMarkdown() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("💾 诊断 Markdown 已导出下载");
+  showToast("💾 Markdown 文件已下载");
 }
 
 async function handleMahavivoFilesUpload(event) {
@@ -1383,6 +1519,10 @@ async function handleMahavivoFilesUpload(event) {
   let importedSummary = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
+    if (f.size > MAX_UPLOAD_BYTES) {
+      showToast(`❌ 文件「${f.name}」超过 10 MB 上限，已跳过`, "error");
+      continue;
+    }
     const buf = await f.arrayBuffer();
     const text = decodeSmartArrayBuffer(buf);
     const fname = f.name.toLowerCase();
@@ -1410,10 +1550,53 @@ async function handleMahavivoFilesUpload(event) {
     recompileActiveDeck();
     saveSharedLedger();
     renderAll();
-    showToast(`📂 已解析并按场景×派生树挂载：${importedSummary.join("、")}`);
-  } else {
-    showToast("❌ 未从所选文件中解析出有效词条", "error");
+    showToast(`📂 已导入词表：${importedSummary.join("、")}`);
+  } else if (files.every(f => f.size <= MAX_UPLOAD_BYTES)) {
+    showToast("❌ 未从所选文件中识别出有效英文词条", "error");
   }
+}
+
+// Unified workspace event delegation (handles o'clock & apostrophe stems safely!)
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    const actionEl = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
+    if (!actionEl) return;
+    const action = actionEl.getAttribute("data-action");
+
+    if (action === "speak-word") {
+      speakEnglishWord(actionEl.getAttribute("data-word") || "", e);
+    } else if (action === "word-state") {
+      setSingleWordState(
+        actionEl.getAttribute("data-word") || "",
+        parseInt(actionEl.getAttribute("data-state") || "1", 10),
+        false
+      );
+    } else if (action === "focus-state") {
+      setSingleWordState(
+        actionEl.getAttribute("data-word") || "",
+        parseInt(actionEl.getAttribute("data-state") || "1", 10),
+        true
+      );
+    } else if (action === "clear-scar") {
+      clearSingleWordScar(actionEl.getAttribute("data-word") || "", e);
+    } else if (action === "peek-word") {
+      toggleWordPeek(actionEl.getAttribute("data-word") || "");
+    } else if (action === "tree-safe") {
+      toggleWholeTreeSafe(actionEl.getAttribute("data-tree-id") || "");
+    } else if (action === "tree-basket") {
+      addTreeIssuesToBasket(actionEl.getAttribute("data-tree-id") || "");
+    } else if (action === "tree-collapse") {
+      toggleTreeCollapse(actionEl.getAttribute("data-tree-id") || "");
+    } else if (action === "basket-remove") {
+      removeWordFromBasket(actionEl.getAttribute("data-word") || "");
+    } else if (action === "select-scene") {
+      setActiveScene(actionEl.getAttribute("data-scene-id") || "Ch01");
+    } else if (action === "focus-reveal") {
+      // Ignore clicks directly on the speaker button inside focus-reveal
+      if (e.target && e.target.closest && e.target.closest("[data-action='speak-word']")) return;
+      toggleFocusReveal();
+    }
+  });
 }
 
 window.addEventListener("keydown", (e) => {
@@ -1463,6 +1646,5 @@ window.addEventListener("DOMContentLoaded", () => {
   if (typeof applyDeclarativeCopy === "function") applyDeclarativeCopy();
   initSeedDecks();
   renderAll();
-  // Automatically hydrate full mahavivo wordlists from jsDelivr / GitHub Raw in background
   if (!window.PREBAKED_MASTER_WORDS) { syncAllMahavivoWordlists(false); }
 });

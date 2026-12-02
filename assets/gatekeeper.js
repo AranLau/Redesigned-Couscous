@@ -1,11 +1,8 @@
 /* ============================================================================
-   CYBERNETIC TRIAGE V3 · GATEKEEPER & TREE BOSS VERIFICATION ENGINE
-   Transplanted from gityuanbao/liuxiaoyan-action (study-mission / choice / boss / feedback):
-   - Zero-file Web Audio API synthesizer + SpeechSynthesis word pronunciation
-   - Bounded interleaved retest queue (2 intervening fillers, max 1 retry/word)
-   - Root-sibling & non-overlapping meaning distractor generator
-   - 3-Word Whole-Tree Boss Gate Check for trees >= 6 words
-   - Dual-layer CSS armor bar trail + persistent orange scar badge (0-byte Save Key impact)
+   CYBERNETIC TRIAGE V4 · GATEKEEPER, 3-TIER DICTIONARY VOICE & SYNTH SFX
+   - 3-Tier Word Pronunciation: Youdao HTTPS Human Voice -> Oxford Static MP3 -> Fixed Browser TTS
+   - Web Audio API Synthesizer SFX + Mute Toggle
+   - Bounded Interleaved Retest Queue + Whole-Tree Guard Check + Dual-Layer Armor Bar
    ============================================================================ */
 
 const STORAGE_SCAR_KEY       = "cet4_triage_v2_scar_set";
@@ -14,6 +11,8 @@ const STORAGE_BOSS_PREF_KEY  = "cet4_triage_v2_boss_guard_enabled";
 const STORAGE_GK_MODE_KEY    = "cet4_triage_v2_gk_answer_mode";
 
 let synthAudioCtx = null;
+let dictAudioPlayer = null;
+let ttsSpeakTimer = null;
 
 const gkState = {
   open: false,
@@ -24,19 +23,19 @@ const gkState = {
   baseWords: [],                // Array of { wordObj, tree }
   queue: [],                    // Array of { wordObj, tree, stepMode: 'initial'|'filler'|'retest' }
   cursor: 0,
-  records: {},                  // { [wordLower]: { attempts, firstTryClean, assisted, retestPassed, resolved, finalTier } }
+  records: {},                  // { [wordLower]: { attempts, testedInitial, firstTryClean, assisted, retestPassed, retries, resolved, finalTier } }
   passedCount: 0,
   combo: 0,
   maxCombo: 0,
-  currentQuestion: null,        // Cached choice options or cloze state for current cursor
+  currentQuestion: null,
   answeredCurrent: false,
-  lastOutcome: null,            // { ok, label, accent, selectedId, typedValue }
+  lastOutcome: null,
   animClass: "",
   advanceTimer: null
 };
 
 /* ============================================================================
-   1. PERSISTENCE FOR SCARS & TACTICAL PREFERENCES
+   1. PERSISTENCE FOR MISS SCARS & PREFERENCES
    ============================================================================ */
 
 function loadGatekeeperPrefs() {
@@ -86,7 +85,8 @@ function clearSingleWordScar(wordLower, event) {
   if (!appState.scarSet || !appState.scarSet.has(wordLower)) return;
   appState.scarSet.delete(wordLower);
   saveGatekeeperPrefs();
-  showToast(`已移除「${wordLower}」的曾错橙标`);
+  const missLabel = typeof t === "function" ? t("status.miss") : "⚡ Miss";
+  showToast(`已移除「${wordLower}」的 ${missLabel} 标记`);
   renderAll();
 }
 
@@ -104,14 +104,14 @@ function toggleTreeBossGuard() {
   playSynthSfx("click");
   showToast(
     appState.treeBossGuardEnabled
-      ? (typeof t === "function" ? t("toast.bossGuard.on") : "🛡️ 已开启大树守门抽查")
-      : (typeof t === "function" ? t("toast.bossGuard.off") : "⚡ 已切回极速放行")
+      ? (typeof t === "function" ? t("toast.bossGuard.on") : "🛡️ 已开启词簇守门")
+      : (typeof t === "function" ? t("toast.bossGuard.off") : "⚡ 已关闭词簇守门")
   );
   renderAll();
 }
 
 /* ============================================================================
-   2. ZERO-FILE WEB AUDIO SYNTHESIZER & SPEECH SYNTHESIS
+   2. SYNTH SFX + 3-TIER HUMAN DICTIONARY PRONUNCIATION ENGINE
    ============================================================================ */
 
 function ensureAudioContext() {
@@ -167,21 +167,117 @@ function playSynthSfx(kind) {
   } catch (_) {}
 }
 
+function buildDictionaryAudioUrls(cleanWord, accent) {
+  const enc = encodeURIComponent(cleanWord);
+  const lowerEnc = encodeURIComponent(cleanWord.toLowerCase());
+  const ydType = accent === "uk" ? 1 : 2;
+  const oxSuffix = accent === "uk" ? "gb" : "us";
+  return [
+    `https://dict.youdao.com/dictvoice?audio=${enc}&type=${ydType}`,
+    `https://ssl.gstatic.com/dictionary/static/sounds/oxford/${lowerEnc}--_${oxSuffix}_1.mp3`
+  ];
+}
+
+function speakViaBrowserTtsFallback(cleanWord, accent) {
+  try {
+    if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      return false;
+    }
+    const synth = window.speechSynthesis;
+    clearTimeout(ttsSpeakTimer);
+
+    const launchUtterance = () => {
+      try {
+        const utter = new SpeechSynthesisUtterance(cleanWord);
+        const targetLang = accent === "uk" ? "en-GB" : "en-US";
+        utter.lang = targetLang;
+        utter.rate = typeof getRule === "function" ? getRule("tts.rate", 0.96) : 0.96;
+
+        const voices = synth.getVoices ? synth.getVoices() : [];
+        if (voices && voices.length > 0) {
+          const exact = voices.find(v => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase());
+          const anyEn = voices.find(v => v.lang && v.lang.toLowerCase().startsWith("en"));
+          if (exact || anyEn) utter.voice = exact || anyEn;
+        }
+
+        // Hold global reference to prevent V8 garbage collection mid-utterance
+        window._activeTtsUtterance = utter;
+        utter.onend = () => { if (window._activeTtsUtterance === utter) window._activeTtsUtterance = null; };
+        utter.onerror = () => { if (window._activeTtsUtterance === utter) window._activeTtsUtterance = null; };
+        synth.speak(utter);
+      } catch (_) {}
+    };
+
+    // Avoid Chromium synchronous cancel() + speak() swallow bug
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      ttsSpeakTimer = setTimeout(launchUtterance, 65);
+    } else {
+      launchUtterance();
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function speakEnglishWord(word, event) {
   if (event && event.stopPropagation) event.stopPropagation();
-  if (!word) return;
+  const cleanWord = String(word || "").trim();
+  if (!cleanWord) return;
+
+  const accent = typeof getRule === "function" ? getRule("tts.accent", "us") : "us";
+  const urls = buildDictionaryAudioUrls(cleanWord, accent);
+
+  // Stop any in-flight dictionary stream or pending TTS
+  clearTimeout(ttsSpeakTimer);
   try {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(String(word));
-    utter.lang = typeof getRule === "function" ? getRule("tts.lang", "en-US") : "en-US";
-    utter.rate = typeof getRule === "function" ? getRule("tts.rate", 0.96) : 0.96;
-    window.speechSynthesis.speak(utter);
+    if ("speechSynthesis" in window && window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+    }
   } catch (_) {}
+
+  if (typeof Audio === "undefined") {
+    speakViaBrowserTtsFallback(cleanWord, accent);
+    return;
+  }
+
+  try {
+    if (!dictAudioPlayer) {
+      dictAudioPlayer = new Audio();
+      dictAudioPlayer.preload = "auto";
+    } else {
+      dictAudioPlayer.pause();
+    }
+  } catch (_) {
+    speakViaBrowserTtsFallback(cleanWord, accent);
+    return;
+  }
+
+  let urlIndex = 0;
+  const tryPlayNextUrl = () => {
+    if (urlIndex >= urls.length) {
+      speakViaBrowserTtsFallback(cleanWord, accent);
+      return;
+    }
+    const currentUrl = urls[urlIndex++];
+    dictAudioPlayer.onerror = () => {
+      tryPlayNextUrl();
+    };
+    dictAudioPlayer.src = currentUrl;
+    const playPromise = dictAudioPlayer.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        tryPlayNextUrl();
+      });
+    }
+  };
+
+  tryPlayNextUrl();
 }
 
 /* ============================================================================
-   3. MEANING DE-DUPLICATION & SMART ROOT-SIBLING DISTRACTOR GENERATOR
+   3. MEANING DE-DUPLICATION & ROOT-SIBLING DISTRACTOR GENERATOR
    ============================================================================ */
 
 function compactMeaningText(meaning) {
@@ -199,8 +295,8 @@ function tokenizeMeaningSet(wordObj) {
     .replace(/\b(?:n|v|vt|vi|adj|adv|a|prep|pron|conj|int|aux|num|det)\./g, " ");
   const tokens = clean
     .split(/[;；,，、/（）()\s]+/)
-    .map(t => t.trim())
-    .filter(t => t.length >= 2);
+    .map(tok => tok.trim())
+    .filter(tok => tok.length >= 2);
   return new Set(tokens);
 }
 
@@ -261,20 +357,17 @@ function buildSmartQuestion(item, mode) {
     }
   };
 
-  // Priority 1: Same derivative tree siblings (tests prefix/suffix precision!)
   if (tree && Array.isArray(tree.words)) {
     tryPool(tree.words);
   }
-  // Priority 2: Same scene chapter words
   if (distractors.length < 3 && appState.compiled && tree) {
     const sceneTrees = appState.compiled.sceneTreesMap.get(tree.sceneId) || [];
     const sceneWords = [];
-    for (let t = 0; t < sceneTrees.length && sceneWords.length < 180; t++) {
-      sceneWords.push(...sceneTrees[t].words);
+    for (let idx = 0; idx < sceneTrees.length && sceneWords.length < 180; idx++) {
+      sceneWords.push(...sceneTrees[idx].words);
     }
     tryPool(sceneWords);
   }
-  // Priority 3: Global active deck fallback
   if (distractors.length < 3 && appState.compiled) {
     const allW = appState.compiled.sortedWords || [];
     const sample = [];
@@ -296,8 +389,8 @@ function buildSmartQuestion(item, mode) {
     wordLower: wordObj.wordLower,
     promptTitle: mode === "choose_meaning" ? wordObj.word : compactMeaningText(wordObj.meaning),
     promptSub: mode === "choose_meaning"
-      ? `${wordObj.phonetic || ""} · 所属簇：${tree.sceneId} ${tree.kindBadge}`
-      : `场景簇提示：${tree.sceneId} · ${tree.title}`,
+      ? `${wordObj.phonetic || ""} · ${tree.sceneId} ${tree.kindBadge}`
+      : `词簇提示：${tree.sceneId} · ${tree.title}`,
     options
   };
 }
@@ -315,7 +408,7 @@ function formatClozeSkeleton(word, revealExtra) {
 }
 
 /* ============================================================================
-   4. SESSION INITIALIZATION (IN-BASKET GATEKEEPER & 3-WORD TREE BOSS)
+   4. SESSION INITIALIZATION (IN-BASKET GATEKEEPER & TREE BOSS GUARD)
    ============================================================================ */
 
 function lookupWordWithTree(wordLower) {
@@ -345,6 +438,7 @@ function startGatekeeperSession(sessionKind, items, targetTreeId = null) {
   items.forEach(it => {
     gkState.records[it.wordObj.wordLower] = {
       attempts: 0,
+      testedInitial: false,
       firstTryClean: false,
       assisted: false,
       retestPassed: false,
@@ -377,7 +471,7 @@ function quickLaunchBasketGatekeeper() {
 function openBasketGatekeeper() {
   if (!appState.compiled) return;
   if (appState.basketWords.length === 0) {
-    showToast(typeof t === "function" ? t("toast.basket.emptyForGatekeeper") : "实战篮为空，请先抽取词条入篮", "error");
+    showToast(typeof t === "function" ? t("toast.basket.emptyForGatekeeper") : "实战篮还是空的，请先抽词入篮", "error");
     return;
   }
   const items = [];
@@ -386,7 +480,7 @@ function openBasketGatekeeper() {
     if (found) items.push(found);
   });
   if (items.length === 0) {
-    showToast("当前词包未找到篮内词条，请重新抽篮", "error");
+    showToast("当前词包未找到篮内词条，请重新抽取", "error");
     return;
   }
   playSynthSfx("click");
@@ -443,7 +537,7 @@ function setGatekeeperAnswerMode(mode) {
 }
 
 /* ============================================================================
-   5. INTERLEAVED RETEST QUEUE & ANSWER EVALUATION (StudyMission Transplant)
+   5. INTERLEAVED RETEST QUEUE & ANSWER EVALUATION (Fixes Audit P2-6)
    ============================================================================ */
 
 function revealClozeAssist() {
@@ -452,7 +546,9 @@ function revealClozeAssist() {
   if (!item || !gkState.currentQuestion) return;
   const rec = gkState.records[item.wordObj.wordLower];
   rec.assisted = true;
-  addWordScar(item.wordObj.wordLower);
+  if (item.stepMode !== "filler" || rec.testedInitial) {
+    addWordScar(item.wordObj.wordLower);
+  }
   gkState.currentQuestion.revealExtra = true;
   gkState.currentQuestion.skeleton = formatClozeSkeleton(item.wordObj.word, true);
   playSynthSfx("click");
@@ -467,7 +563,6 @@ function enqueueInterleavedRetest(failedItem) {
   if (!rec || rec.retries >= maxRetests || failedItem.stepMode === "filler") return;
   rec.retries++;
 
-  // Ensure configured distinct intervening words before retesting (prevents rote echo)
   const configuredGap = typeof getRule === "function" ? getRule("gatekeeper.retestGap", 2) : 2;
   const targetGap = Math.min(configuredGap, Math.max(0, gkState.baseWords.length - 1));
   const upcomingDistinct = new Set(
@@ -477,9 +572,16 @@ function enqueueInterleavedRetest(failedItem) {
       .map(x => x.wordObj.wordLower)
   );
 
-  for (let i = 0; i < gkState.baseWords.length; i++) {
+  // Prefer already-seen base words as fillers first so untested words aren't prematurely spoiled
+  const seenFirst = gkState.baseWords.slice().sort((a, b) => {
+    const ra = gkState.records[a.wordObj.wordLower]?.testedInitial ? 0 : 1;
+    const rb = gkState.records[b.wordObj.wordLower]?.testedInitial ? 0 : 1;
+    return ra - rb;
+  });
+
+  for (let i = 0; i < seenFirst.length; i++) {
     if (upcomingDistinct.size >= targetGap) break;
-    const candidate = gkState.baseWords[i];
+    const candidate = seenFirst[i];
     const cKey = candidate.wordObj.wordLower;
     if (cKey !== wKey && !upcomingDistinct.has(cKey)) {
       gkState.queue.push({
@@ -506,65 +608,89 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
   const wKey = item.wordObj.wordLower;
   const rec = gkState.records[wKey];
   rec.attempts++;
+  if (item.stepMode === "initial") rec.testedInitial = true;
   gkState.answeredCurrent = true;
 
   const isFiller = item.stepMode === "filler";
-  const cleanUnassisted = isCorrect && !rec.assisted;
+  const usedHintThisStep = Boolean(rec.assisted);
+  rec.assisted = false; // Reset per-step flag after consuming it
+  const cleanUnassisted = isCorrect && !usedHintThisStep;
+
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
+  const hazyLabel = typeof t === "function" ? t("status.hazy") : "🟡 Hazy";
+  const gapLabel  = typeof t === "function" ? t("status.gap")  : "🔴 Gap";
+  const missLabel = typeof t === "function" ? t("status.miss") : "⚡ Miss";
 
   if (isCorrect) {
     gkState.combo++;
     if (gkState.combo > gkState.maxCombo) gkState.maxCombo = gkState.combo;
 
+    let receiptLabel = "";
+    let failedRetestByHint = false;
+
     if (item.stepMode === "initial" && cleanUnassisted) {
       rec.firstTryClean = true;
       rec.resolved = true;
-      rec.finalTier = 1; // 🔘 稳
+      rec.finalTier = 1; // Safe
       gkState.passedCount++;
-    } else if (item.stepMode === "initial" && rec.assisted) {
-      // Used hint on initial attempt -> schedule interleaved retest without assistance
-      rec.assisted = false; // Clear flag for upcoming unassisted retest, scar stays
+      receiptLabel = `一次答对 −1 护甲（记 ${safeLabel}）`;
+    } else if (item.stepMode === "initial" && usedHintThisStep) {
       rec.firstTryClean = false;
       enqueueInterleavedRetest(item);
-    } else if (item.stepMode === "retest") {
+      receiptLabel = "用了提示通过 · 稍后无提示复测一次";
+    } else if (item.stepMode === "retest" && cleanUnassisted) {
       rec.retestPassed = true;
       rec.resolved = true;
-      rec.finalTier = 2; // 🟡 夹 (rescued on retest -> avoid false safe!)
+      rec.finalTier = 2; // Hazy
       gkState.passedCount++;
+      receiptLabel = `复测救回 −1 护甲（记 ${hazyLabel}）`;
+    } else if (item.stepMode === "retest" && usedHintThisStep) {
+      // Fixes Audit P2-6(1): using hint on retest does NOT count as passing!
+      rec.retestPassed = false;
+      rec.resolved = false;
+      rec.finalTier = 3; // Gap
+      failedRetestByHint = true;
+      receiptLabel = `⚠️ 复测仍依赖提示 · 留入 ${gapLabel} 继续练`;
+    } else if (isFiller) {
+      receiptLabel = `缓冲题答对 · 连击 x${gkState.combo}`;
     }
 
     const burstThreshold = typeof getRule === "function" ? getRule("gatekeeper.comboBurstThreshold", 4) : 4;
-    const isBurst = gkState.combo >= burstThreshold;
-    playSynthSfx(isBurst ? "burst" : "hit");
+    const isBurst = !failedRetestByHint && gkState.combo >= burstThreshold;
+    if (isBurst && item.stepMode === "initial" && cleanUnassisted) {
+      receiptLabel = `🔥 连击 x${gkState.combo} −1 护甲（记 ${safeLabel}）`;
+    }
+
+    playSynthSfx(failedRetestByHint ? "miss" : (isBurst ? "burst" : "hit"));
     if (appState.soundEnabled) speakEnglishWord(item.wordObj.word);
 
-    const receiptLabel = isFiller
-      ? `穿插缓冲命中 · 连击 x${gkState.combo}`
-      : item.stepMode === "retest"
-        ? "复测救回 −1 甲（记为🟡夹生留存）"
-        : rec.retries > 0
-          ? "提示辅助通过 · 稍后穿插无提示复测"
-          : isBurst
-            ? `🔥 四连爆发 −1 甲（Combo x${gkState.combo}）`
-            : "确认破甲 −1（直通🔘稳态）";
-
     gkState.lastOutcome = {
-      ok: true,
+      ok: !failedRetestByHint,
       label: receiptLabel,
-      accent: isBurst ? "amber" : "emerald",
+      accent: failedRetestByHint ? "red" : (isBurst ? "amber" : "emerald"),
       ...detail
     };
-    gkState.animClass = "gk-anim-hit";
-
+    gkState.animClass = failedRetestByHint ? "gk-anim-miss" : "gk-anim-hit";
     renderGatekeeperModal();
 
-    const advanceMs = typeof getRule === "function" ? getRule("gatekeeper.autoAdvanceMs", 560) : 560;
-    clearTimeout(gkState.advanceTimer);
-    gkState.advanceTimer = setTimeout(() => {
-      stepGatekeeperNext();
-    }, advanceMs);
+    if (!failedRetestByHint) {
+      const advanceMs = typeof getRule === "function" ? getRule("gatekeeper.autoAdvanceMs", 560) : 560;
+      clearTimeout(gkState.advanceTimer);
+      gkState.advanceTimer = setTimeout(() => {
+        stepGatekeeperNext();
+      }, advanceMs);
+    }
   } else {
     gkState.combo = 0;
-    addWordScar(wKey);
+    // Fixes Audit P2-6(2): only stamp Miss scar if this word was actually tested (not an untested filler)
+    if (!isFiller || rec.testedInitial) {
+      addWordScar(wKey);
+    }
+    if (isFiller && rec.resolved && rec.finalTier === 1) {
+      // If an already-passed word slipped on a filler check, downgrade Safe -> Hazy
+      rec.finalTier = 2;
+    }
+
     playSynthSfx("miss");
     if (appState.soundEnabled) speakEnglishWord(item.wordObj.word);
 
@@ -574,15 +700,17 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
     } else if (item.stepMode === "retest") {
       rec.retestPassed = false;
       rec.resolved = false;
-      rec.finalTier = 3; // 🔴 盲
+      rec.finalTier = 3; // Gap
     }
 
     const gapCount = typeof getRule === "function" ? getRule("gatekeeper.retestGap", 2) : 2;
     gkState.lastOutcome = {
       ok: false,
       label: item.stepMode === "retest"
-        ? "⚠️ 复测仍未破甲 · 本词将锁入 🔴盲区 留篮重练"
-        : `⚠️ 护甲未破 · 已记 ⚡曾错 并插入 ${gapCount} 词后复测`,
+        ? `⚠️ 复测未过 · 留入 ${gapLabel} 继续练`
+        : isFiller
+          ? "⚠️ 缓冲题答错 · 记一下正确释义继续"
+          : `⚠️ 答错了 · 已标 ${missLabel}，隔 ${gapCount} 词再测一次`,
       accent: "red",
       ...detail
     };
@@ -642,42 +770,48 @@ function adjustDebriefWordTier(wordLower, newTier) {
 function applyGatekeeperSettlement() {
   if (!gkState.open) return;
 
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
+  const hazyLabel = typeof t === "function" ? t("status.hazy") : "🟡 Hazy";
+  const gapLabel  = typeof t === "function" ? t("status.gap")  : "🔴 Gap";
+
+  // Fixes Audit P3-6: tree_boss always returns cleanly and never falls through into basket branch
   if (gkState.sessionKind === "tree_boss") {
-    const tree = (appState.compiled?.allTrees || []).find(t => t.treeId === gkState.targetTreeId);
-    if (tree) {
-      let safeAdded = 0;
-      let intercepted = 0;
-      tree.words.forEach(w => {
-        const rec = gkState.records[w.wordLower];
-        if (rec && rec.finalTier !== 1) {
-          appState.ledger[w.wordLower] = rec.finalTier;
-          intercepted++;
-        } else {
-          appState.ledger[w.wordLower] = 1;
-          safeAdded++;
-        }
-      });
-      saveSharedLedger();
+    const tree = (appState.compiled?.allTrees || []).find(tr => tr.treeId === gkState.targetTreeId);
+    if (!tree) {
       closeGatekeeperModal();
-      showToast(
-        intercepted === 0
-          ? `🛡️ 守门三连全破！整棵树 ${safeAdded} 个词已全部确权为「🔘稳了」`
-          : `🛡️ 守门完成：已放行 ${safeAdded} 词转稳，精准截留 ${intercepted} 个漏网词标黄/红`
-      );
       return;
     }
+    let safeAdded = 0;
+    let intercepted = 0;
+    tree.words.forEach(w => {
+      const rec = gkState.records[w.wordLower];
+      if (rec && rec.finalTier !== 1) {
+        appState.ledger[w.wordLower] = rec.finalTier;
+        intercepted++;
+      } else {
+        appState.ledger[w.wordLower] = 1;
+        safeAdded++;
+      }
+    });
+    saveSharedLedger();
+    closeGatekeeperModal();
+    showToast(
+      intercepted === 0
+        ? `🛡️ 守门全过！整簇 ${safeAdded} 个词已标为 ${safeLabel}`
+        : `🛡️ 守门完成：${safeAdded} 词标 ${safeLabel}，截留 ${intercepted} 个生词`
+    );
+    return;
   }
 
-  // Basket settlement
   let cntSafe = 0, cntFuzzy = 0, cntBlind = 0;
   const remainingBlindWords = [];
 
   gkState.baseWords.forEach(({ wordObj }) => {
     const wKey = wordObj.wordLower;
-    const tier = gkState.records[wKey]?.finalTier || 3;
-    appState.ledger[wKey] = tier;
-    if (tier === 1) cntSafe++;
-    else if (tier === 2) cntFuzzy++;
+    const finalTier = gkState.records[wKey]?.finalTier || 3;
+    appState.ledger[wKey] = finalTier;
+    if (finalTier === 1) cntSafe++;
+    else if (finalTier === 2) cntFuzzy++;
     else {
       cntBlind++;
       remainingBlindWords.push(wKey);
@@ -691,12 +825,12 @@ function applyGatekeeperSettlement() {
   saveSharedLedger();
   closeGatekeeperModal();
   showToast(
-    `⚡ 验收落账：🔘稳 ${cntSafe} · 🟡夹 ${cntFuzzy} · 🔴留篮 ${cntBlind}（2-bit 存档码已同步）`
+    `⚡ 结果已保存：${safeLabel} ${cntSafe} · ${hazyLabel} ${cntFuzzy} · ${gapLabel} ${cntBlind}`
   );
 }
 
 /* ============================================================================
-   6. MODAL UI RENDERING
+   6. MODAL UI RENDERING & DELEGATED EVENTS
    ============================================================================ */
 
 function focusClozeInputIfNeeded() {
@@ -722,7 +856,6 @@ function renderGatekeeperModal() {
   const burstThreshold = typeof getRule === "function" ? getRule("gatekeeper.comboBurstThreshold", 4) : 4;
   const isBurst = gkState.combo >= burstThreshold;
 
-  // Update persistent dual-layer armor bar DOM nodes so CSS transitions animate smoothly!
   const titleEl = document.getElementById("gk-header-title");
   const subEl   = document.getElementById("gk-header-sub");
   const comboEl = document.getElementById("gk-combo-pill");
@@ -732,21 +865,26 @@ function renderGatekeeperModal() {
   const cardShell = document.getElementById("gk-card-shell");
   const bodyEl = document.getElementById("gk-body");
 
+  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
+  const hazyLabel = typeof t === "function" ? t("status.hazy") : "🟡 Hazy";
+  const gapLabel  = typeof t === "function" ? t("status.gap")  : "🔴 Gap";
+  const missLabel = typeof t === "function" ? t("status.miss") : "⚡ Miss";
+
   if (cardShell) {
     cardShell.classList.toggle("gk-burst-frame", isBurst && gkState.phase === "quiz");
   }
 
   if (titleEl) {
     titleEl.textContent = gkState.sessionKind === "tree_boss"
-      ? (typeof t === "function" ? t("gatekeeper.boss.title") : "🛡️ 大树 3 词守门抽查（防手滑放水）")
-      : (typeof t === "function" ? t("gatekeeper.basket.title") : "⚡ 实战篮穿插复测验收关");
+      ? (typeof t === "function" ? t("gatekeeper.boss.title") : "🛡️ 词簇守门抽查")
+      : (typeof t === "function" ? t("gatekeeper.basket.title") : "⚡ 今日实战抽查");
   }
   if (subEl) {
     subEl.textContent = gkState.phase === "debrief"
-      ? (typeof t === "function" ? t("gatekeeper.debrief.subtitle") : "本轮队列已清空 · 请核对三级自动分流结果并落账")
+      ? (typeof t === "function" ? t("gatekeeper.debrief.subtitle") : "测完啦，核对一下标记结果就能保存")
       : (typeof t === "function"
           ? t("gatekeeper.quiz.subtitle", { step: gkState.cursor + 1, total: gkState.queue.length })
-          : `步骤 ${gkState.cursor + 1} / ${gkState.queue.length} · 答错自动垫 2 词后复测`);
+          : `第 ${gkState.cursor + 1} / ${gkState.queue.length} 题`);
   }
   if (comboEl) {
     if (gkState.combo >= 2 && gkState.phase === "quiz") {
@@ -754,7 +892,7 @@ function renderGatekeeperModal() {
       comboEl.className = isBurst
         ? "font-mono-tech text-xs px-2.5 py-0.5 rounded font-bold bg-amber-500 text-slate-950"
         : "font-mono-tech text-xs px-2.5 py-0.5 rounded font-bold bg-emerald-600 text-white";
-      comboEl.textContent = isBurst ? `🔥 四连爆发 x${gkState.combo}` : `连击 x${gkState.combo}`;
+      comboEl.textContent = isBurst ? `🔥 连击 x${gkState.combo}` : `连击 x${gkState.combo}`;
     } else {
       comboEl.classList.add("hidden");
     }
@@ -770,15 +908,15 @@ function renderGatekeeperModal() {
   }
   if (plateLabel) {
     plateLabel.textContent = gkState.phase === "debrief"
-      ? `护甲已击破 ${gkState.passedCount}/${totalPlates}`
+      ? `已过关 ${gkState.passedCount} / ${totalPlates}`
       : `待破盲区护甲 ${remainingPlates} / ${totalPlates} 块`;
   }
 
-  // Mode switcher buttons
   ["choose_meaning", "choose_word", "cloze_spell"].forEach(m => {
     const btn = document.getElementById(`gk-mode-${m}`);
     if (!btn) return;
     const active = gkState.answerMode === m;
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
     btn.className = active
       ? "btn-tactile px-2.5 py-1 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-700"
       : "btn-tactile px-2.5 py-1 rounded text-xs font-medium bg-white text-slate-600 border border-slate-300 hover:bg-slate-100";
@@ -786,6 +924,7 @@ function renderGatekeeperModal() {
 
   const soundBtn = document.getElementById("gk-sound-btn");
   if (soundBtn) {
+    soundBtn.setAttribute("aria-pressed", appState.soundEnabled ? "true" : "false");
     soundBtn.textContent = appState.soundEnabled
       ? (typeof t === "function" ? t("gatekeeper.sound.on") : "🔊 音效开")
       : (typeof t === "function" ? t("gatekeeper.sound.off") : "🔇 静音");
@@ -802,33 +941,33 @@ function renderGatekeeperModal() {
     const rowsHtml = gkState.baseWords.map(({ wordObj, tree }) => {
       const wKey = wordObj.wordLower;
       const rec = gkState.records[wKey] || { finalTier: 3 };
-      const t = rec.finalTier;
+      const tier = rec.finalTier; // Fixes Audit P3-2: no longer shadows window.t!
       const hasScar = appState.scarSet && appState.scarSet.has(wKey);
-      const b1 = t === 1 ? "bg-emerald-700 text-white border-emerald-800 font-semibold" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100";
-      const b2 = t === 2 ? "bg-amber-500 text-white border-amber-600 font-semibold" : "bg-white text-amber-800 border-slate-300 hover:bg-amber-50";
-      const b3 = t === 3 ? "bg-red-600 text-white border-red-700 font-semibold" : "bg-white text-red-700 border-slate-300 hover:bg-red-50";
+      const b1 = tier === 1 ? "bg-emerald-700 text-white border-emerald-800 font-semibold" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100";
+      const b2 = tier === 2 ? "bg-amber-500 text-white border-amber-600 font-semibold" : "bg-white text-amber-800 border-slate-300 hover:bg-amber-50";
+      const b3 = tier === 3 ? "bg-red-600 text-white border-red-700 font-semibold" : "bg-white text-red-700 border-slate-300 hover:bg-red-50";
       const reason = rec.firstTryClean
-        ? "一次盲答破甲"
+        ? "一次过关"
         : rec.retestPassed
-          ? "穿插复测救回（防假熟记夹）"
-          : "复测未过（锁盲重练）";
+          ? "复测救回"
+          : "待重练";
 
       return `
         <div class="py-2.5 px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-white">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <button onclick="speakEnglishWord('${escapeHtml(wordObj.word)}', event)" class="text-slate-400 hover:text-slate-800" title="朗读单词">🔊</button>
+              <button type="button" data-gk-action="speak" data-word="${escapeHtml(wordObj.word)}" aria-label="朗读 ${escapeHtml(wordObj.word)}" class="text-slate-400 hover:text-slate-800" title="播放单词发音">🔊</button>
               <span class="text-sm font-bold text-slate-900">${escapeHtml(wordObj.word)}</span>
               ${wordObj.phonetic ? `<span class="font-mono-tech text-[11px] text-slate-500">${escapeHtml(wordObj.phonetic)}</span>` : ""}
-              ${hasScar ? `<span class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded bg-orange-100 text-orange-800 border border-orange-300">⚡曾错</span>` : ""}
+              ${hasScar ? `<span class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded bg-orange-100 text-orange-800 border border-orange-300">${escapeHtml(missLabel)}</span>` : ""}
               <span class="font-mono-tech text-[10px] text-slate-400">· ${escapeHtml(reason)}</span>
             </div>
             <div class="text-slate-600 mt-0.5 truncate">${escapeHtml(wordObj.meaning)} <span class="text-slate-400">(${escapeHtml(tree.title)})</span></div>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <button onclick="adjustDebriefWordTier('${escapeHtml(wKey)}', 1)" class="btn-tactile px-2 py-1 rounded border text-[11px] ${b1}">🔘稳</button>
-            <button onclick="adjustDebriefWordTier('${escapeHtml(wKey)}', 2)" class="btn-tactile px-2 py-1 rounded border text-[11px] ${b2}">🟡夹</button>
-            <button onclick="adjustDebriefWordTier('${escapeHtml(wKey)}', 3)" class="btn-tactile px-2 py-1 rounded border text-[11px] ${b3}">🔴盲</button>
+          <div class="flex items-center gap-1 shrink-0 font-mono-tech">
+            <button type="button" data-gk-action="tier" data-word="${escapeHtml(wKey)}" data-tier="1" class="btn-tactile px-2 py-1 rounded border text-[11px] ${b1}">${escapeHtml(safeLabel)}</button>
+            <button type="button" data-gk-action="tier" data-word="${escapeHtml(wKey)}" data-tier="2" class="btn-tactile px-2 py-1 rounded border text-[11px] ${b2}">${escapeHtml(hazyLabel)}</button>
+            <button type="button" data-gk-action="tier" data-word="${escapeHtml(wKey)}" data-tier="3" class="btn-tactile px-2 py-1 rounded border text-[11px] ${b3}">${escapeHtml(gapLabel)}</button>
           </div>
         </div>
       `;
@@ -845,15 +984,15 @@ function renderGatekeeperModal() {
         <div class="grid grid-cols-3 gap-2 text-center font-mono-tech text-xs">
           <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">
             <div class="text-lg font-bold">${c1}</div>
-            <div>🔘 一次破甲转稳</div>
+            <div>${escapeHtml(safeLabel)} · 一次过</div>
           </div>
           <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
             <div class="text-lg font-bold">${c2}</div>
-            <div>🟡 复测救回记夹</div>
+            <div>${escapeHtml(hazyLabel)} · 复测过</div>
           </div>
           <div class="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-900">
             <div class="text-lg font-bold">${c3}</div>
-            <div>🔴 未破甲留盲区</div>
+            <div>${escapeHtml(gapLabel)} · 留篮重练</div>
           </div>
         </div>
 
@@ -862,12 +1001,13 @@ function renderGatekeeperModal() {
         </div>
 
         <div class="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2">
-          <span class="text-[11px] text-slate-500 font-mono-tech">最高连击 x${gkState.maxCombo} · 曾错词已自动保留橙色闪电标记</span>
+          <span class="text-[11px] text-slate-500 font-mono-tech">最高连击 x${gkState.maxCombo} · 答错词已标 ${escapeHtml(missLabel)}</span>
           <button
-            onclick="applyGatekeeperSettlement()"
+            type="button"
+            data-gk-action="settle"
             class="btn-tactile w-full sm:w-auto px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-emerald-700 hover:bg-emerald-600 text-white shadow-sm"
           >
-            ${escapeHtml(typeof t === "function" ? t("gatekeeper.settlement.btn") : "✅ 确认分级入账并更新 2-bit 存档码 (Enter)")}
+            ${escapeHtml(typeof t === "function" ? t("gatekeeper.settlement.btn") : "✅ 保存结果 (Enter)")}
           </button>
         </div>
       </div>
@@ -875,16 +1015,15 @@ function renderGatekeeperModal() {
     return;
   }
 
-  // Active Quiz Step
   const item = gkState.queue[gkState.cursor];
   const q = gkState.currentQuestion;
   if (!item || !q) return;
 
   const stepBadge = item.stepMode === "retest"
-    ? `<span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-semibold">🔄 薄弱词复测</span>`
+    ? `<span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-semibold">🔄 错词复测</span>`
     : item.stepMode === "filler"
-      ? `<span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold">🛡️ 穿插间隔词</span>`
-      : `<span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">🎯 首轮盲测</span>`;
+      ? `<span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold">🛡️ 间隔缓冲</span>`
+      : `<span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">🎯 首轮抽查</span>`;
 
   const receiptHtml = gkState.lastOutcome ? `
     <div class="gk-receipt-badge mt-3 px-3 py-2 rounded-lg border text-xs font-mono-tech flex items-center justify-between gap-2 ${
@@ -896,8 +1035,8 @@ function renderGatekeeperModal() {
     }">
       <span>${escapeHtml(gkState.lastOutcome.label)}</span>
       ${!gkState.lastOutcome.ok ? `
-        <button onclick="stepGatekeeperNext()" class="btn-tactile px-2.5 py-1 rounded bg-slate-900 text-white font-semibold shrink-0">
-          记住了，下一题 (Space) →
+        <button type="button" data-gk-action="next" class="btn-tactile px-2.5 py-1 rounded bg-slate-900 text-white font-semibold shrink-0">
+          下一题 (Space) →
         </button>
       ` : ""}
     </div>
@@ -906,7 +1045,7 @@ function renderGatekeeperModal() {
   const answerExplainHtml = (gkState.answeredCurrent && !gkState.lastOutcome?.ok) ? `
     <div class="mt-2.5 p-3 rounded-lg bg-slate-50 border border-slate-300 text-xs space-y-1">
       <div class="flex items-center gap-2">
-        <button onclick="speakEnglishWord('${escapeHtml(item.wordObj.word)}', event)" class="text-slate-600 hover:text-slate-900">🔊</button>
+        <button type="button" data-gk-action="speak" data-word="${escapeHtml(item.wordObj.word)}" aria-label="朗读 ${escapeHtml(item.wordObj.word)}" class="text-slate-600 hover:text-slate-900">🔊</button>
         <span class="text-sm font-bold text-slate-900">${escapeHtml(item.wordObj.word)}</span>
         <span class="font-mono-tech text-slate-500">${escapeHtml(item.wordObj.phonetic || "")}</span>
       </div>
@@ -934,15 +1073,15 @@ function renderGatekeeperModal() {
           spellcheck="false"
           ${gkState.answeredCurrent ? "disabled" : ""}
           value="${gkState.answeredCurrent ? escapeHtml(gkState.lastOutcome?.typedValue || item.wordObj.word) : ""}"
-          placeholder="${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.placeholder") : "输入完整英文单词后按 Enter 破甲...")}"
+          placeholder="${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.placeholder") : "输入完整英文单词后按 Enter 提交...")}"
           class="flex-1 font-mono-tech text-sm px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-slate-800"
         />
         ${!gkState.answeredCurrent ? `
-          <button type="button" onclick="revealClozeAssist()" class="btn-tactile px-3 py-2 rounded-lg text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 whitespace-nowrap">
-            ${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.hintBtn") : "💡 提示骨架（需复测）")}
+          <button type="button" data-gk-action="assist" class="btn-tactile px-3 py-2 rounded-lg text-xs font-medium border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 whitespace-nowrap">
+            ${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.hintBtn") : "💡 提示字母（需复测）")}
           </button>
           <button type="submit" class="btn-tactile px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap">
-            ${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.submitBtn") : "开火验证 ↵")}
+            ${escapeHtml(typeof t === "function" ? t("gatekeeper.cloze.submitBtn") : "提交 ↵")}
           </button>
         ` : ""}
       </form>
@@ -963,7 +1102,8 @@ function renderGatekeeperModal() {
         <button
           type="button"
           ${gkState.answeredCurrent ? "disabled" : ""}
-          onclick="submitGatekeeperChoice('${opt.optId}')"
+          data-gk-action="choice"
+          data-opt-id="${escapeHtml(opt.optId)}"
           class="btn-tactile text-left p-3 rounded-lg border ${cls} flex items-start gap-2.5 text-xs sm:text-sm"
         >
           <span class="font-mono-tech text-[11px] px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-600 shrink-0">${idx + 1}</span>
@@ -979,7 +1119,7 @@ function renderGatekeeperModal() {
       <div class="py-3 text-center">
         <div class="flex items-center justify-center gap-2">
           ${q.mode === "choose_meaning" ? `
-            <button onclick="speakEnglishWord('${escapeHtml(item.wordObj.word)}', event)" class="text-slate-500 hover:text-slate-900 text-base" title="朗读单词">🔊</button>
+            <button type="button" data-gk-action="speak" data-word="${escapeHtml(item.wordObj.word)}" aria-label="朗读 ${escapeHtml(item.wordObj.word)}" class="text-slate-500 hover:text-slate-900 text-base" title="播放单词发音">🔊</button>
           ` : ""}
           <span class="text-xl sm:text-2xl font-bold text-slate-900">${escapeHtml(q.promptTitle)}</span>
         </div>
@@ -996,7 +1136,7 @@ function renderGatekeeperModal() {
       <div class="flex items-center justify-between gap-2 mb-1">
         ${stepBadge}
         <span class="font-mono-tech text-[11px] text-slate-400">
-          ${q.mode === "cloze_spell" ? "快捷键：Enter 提交" : "快捷键：数字 1–4 秒选 · Space 继续"}
+          ${q.mode === "cloze_spell" ? "快捷键：Enter 提交 · Esc 关闭" : "快捷键：1–4 选择 · Space 下一题 · Esc 关闭"}
         </span>
       </div>
       ${interactionHtml}
@@ -1006,6 +1146,29 @@ function renderGatekeeperModal() {
   `;
 }
 
+// Event delegation for #gk-body (eliminates single-quote inline onclick issues)
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest("[data-gk-action]") : null;
+    if (!btn) return;
+    const action = btn.getAttribute("data-gk-action");
+    if (action === "speak") {
+      speakEnglishWord(btn.getAttribute("data-word") || "", e);
+    } else if (action === "choice") {
+      submitGatekeeperChoice(btn.getAttribute("data-opt-id") || "");
+    } else if (action === "assist") {
+      revealClozeAssist();
+    } else if (action === "next") {
+      stepGatekeeperNext();
+    } else if (action === "tier") {
+      adjustDebriefWordTier(btn.getAttribute("data-word") || "", parseInt(btn.getAttribute("data-tier") || "3", 10));
+    } else if (action === "settle") {
+      applyGatekeeperSettlement();
+    }
+  });
+}
+
+// Keyboard shortcuts (Esc keeps instant 1-key close per user preference)
 window.addEventListener("keydown", (e) => {
   if (!gkState.open) return;
   if (e.key === "Escape") {
