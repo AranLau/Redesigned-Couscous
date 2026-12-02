@@ -57,6 +57,12 @@
           <div class="px-2 py-1 rounded bg-red-50 border border-red-300 text-red-800">
             🔴盲 <span id="stat-blind" class="font-semibold">0</span>
           </div>
+          <div class="px-2 py-1 rounded bg-orange-50 border border-orange-300 text-orange-800" title="验收关答错或看过提示的词（答对后仍保留橙标提醒）">
+            ⚡曾错 <span id="stat-scars" class="font-semibold">0</span>
+          </div>
+          <button id="btn-sound-toggle" onclick="toggleSoundEnabled()" class="btn-tactile px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200">
+            🔊 音效
+          </button>
         </div>
       </div>
     </div>
@@ -73,7 +79,7 @@
         <span class="text-slate-500">→</span>
         <span><strong>② 定额抽篮</strong>：抽 12–15 个同场景盲区词复制去 @gmw 陪聊</span>
         <span class="text-slate-500">→</span>
-        <span><strong>③ 一键销账</strong>：聊熟切回点「本篮转稳」</span>
+        <span><strong>③ 穿插验收销账</strong>：60 秒盲测破甲，一次过转稳、复测过记夹</span>
       </div>
 
       <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -82,6 +88,13 @@
           class="btn-tactile px-3 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950"
         >
           🎯 从本章盲区抽 12–15 词入篮
+        </button>
+        <button
+          onclick="quickLaunchBasketGatekeeper()"
+          class="btn-tactile px-3 py-1.5 rounded text-xs font-semibold bg-emerald-400 hover:bg-emerald-300 text-slate-950"
+          title="对当前实战篮发起 60 秒穿插复测验收（若篮为空则自动先抽 12–15 词）"
+        >
+          ⚡ 验收销账
         </button>
         <button
           onclick="toggleBasketDrawer()"
@@ -111,8 +124,11 @@
             <button onclick="copyBasketPrompt()" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">
               📋 复制 @gmw 场景陪聊包
             </button>
-            <button onclick="completeDailyBasketBatch()" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-600">
-              ✅ 本篮已消化 · 一键批量转稳
+            <button onclick="openBasketGatekeeper()" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-600 shadow-sm">
+              ⚡ 60秒穿插验收销账（防假熟推荐）
+            </button>
+            <button onclick="completeDailyBasketBatch()" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-200" title="跳过验收直接全部标为稳了">
+              直接全转稳
             </button>
             <button onclick="clearDailyBasket()" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-600 hover:bg-slate-200">
               清空
@@ -214,6 +230,9 @@
           <button id="btn-status-issues" onclick="setStatusFilter('ISSUES')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
             仅看 🟡🔴 (<span id="count-issues-pill">0</span>)
           </button>
+          <button id="btn-status-scars" onclick="setStatusFilter('SCARS')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
+            ⚡ 曾错 (<span id="count-scars-pill">0</span>)
+          </button>
           <span class="text-slate-300">|</span>
           <button id="btn-kind-all" onclick="setTreeKindFilter('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
             全部词簇
@@ -227,6 +246,9 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-boss-guard-toggle" onclick="toggleTreeBossGuard()" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-800" title="开启后：派生树 ≥ 6 词点「整树稳了」会先抽查 3 个守门词防手滑放水">
+            🛡️ 大树3词守门: 开
+          </button>
           <button onclick="toggleBlindMeaningMode()" class="btn-tactile px-3 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100">
             👁️ <span id="label-blind-meaning">遮罩中文自测</span>
           </button>
@@ -358,10 +380,73 @@
     </div>
   </footer>
 
+  <!-- ==========================================================================
+       V3 TACTICAL GATEKEEPER MODAL: INTERLEAVED RETEST & DUAL-LAYER ARMOR BAR
+       ========================================================================== -->
+  <div id="gatekeeper-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5">
+    <div id="gk-card-shell" class="bg-white border-2 border-slate-300 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden transition-shadow duration-150">
+      <!-- Top Tactical Header & Dual-Layer Armor Trail Bar -->
+      <div class="bg-slate-900 text-slate-100 px-4 sm:px-5 py-3.5 border-b border-slate-800">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 id="gk-header-title" class="text-sm sm:text-base font-bold tracking-tight">⚡ 实战篮穿插复测验收关</h2>
+              <span id="gk-combo-pill" class="hidden"></span>
+            </div>
+            <p id="gk-header-sub" class="text-[11px] font-mono-tech text-slate-400 mt-0.5">准备验收队列...</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="gk-boss-bypass-btn" onclick="bypassTreeBossAndMarkSafe()" class="hidden btn-tactile px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+              跳过抽查直接放行
+            </button>
+            <button id="gk-sound-btn" onclick="toggleSoundEnabled()" class="btn-tactile px-2.5 py-1 rounded text-[11px] font-mono-tech bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+              🔊 音效开
+            </button>
+            <button onclick="closeGatekeeperModal()" class="btn-tactile px-2.5 py-1 rounded text-xs font-mono-tech bg-slate-800 hover:bg-red-700 text-slate-300 hover:text-white border border-slate-700" title="关闭 (Esc)">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Dual-Layer Armor Strip (Instant front bar + 140ms delayed white ghost trail) -->
+        <div class="mt-3">
+          <div class="flex items-center justify-between text-[11px] font-mono-tech text-slate-300 mb-1">
+            <span id="gk-armor-label">待破盲区护甲 0 / 0 块</span>
+            <span class="text-slate-400">一次过→🔘稳 ｜ 复测过→🟡夹 ｜ 再错→🔴留篮</span>
+          </div>
+          <div class="relative w-full h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
+            <div id="gk-armor-trail" style="width:100%" class="gk-armor-trail absolute inset-y-0 left-0 bg-white/80 rounded-full"></div>
+            <div id="gk-armor-front" style="width:100%" class="gk-armor-front relative h-full bg-emerald-400 rounded-full"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Strip -->
+      <div class="bg-slate-100 px-4 sm:px-5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+        <span class="text-[11px] font-mono-tech text-slate-500">验收题型（随时无损切换）：</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="gk-mode-choose_meaning" onclick="setGatekeeperAnswerMode('choose_meaning')" class="btn-tactile px-2.5 py-1 rounded text-xs border">
+            看词选义（去重四选一）
+          </button>
+          <button id="gk-mode-choose_word" onclick="setGatekeeperAnswerMode('choose_word')" class="btn-tactile px-2.5 py-1 rounded text-xs border">
+            看义选词（同根辨析）
+          </button>
+          <button id="gk-mode-cloze_spell" onclick="setGatekeeperAnswerMode('cloze_spell')" class="btn-tactile px-2.5 py-1 rounded text-xs border">
+            ⌨️ 词根骨架拼写
+          </button>
+        </div>
+      </div>
+
+      <!-- Dynamic Question / Debrief Body -->
+      <div id="gk-body" class="p-4 sm:p-6 bg-white"></div>
+    </div>
+  </div>
+
   <textarea id="clipboard-fallback" class="fixed -left-[9999px] -top-[9999px]" aria-hidden="true"></textarea>
   <script src="assets/seed_data.js"></script>
   <script src="assets/codec.js"></script>
   <script src="assets/compiler.js"></script>
+  <script src="assets/gatekeeper.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>

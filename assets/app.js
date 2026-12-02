@@ -84,6 +84,7 @@ function loadSharedLedger() {
   } catch (_) {}
 
   appState.ledger = map;
+  if (typeof loadGatekeeperPrefs === "function") loadGatekeeperPrefs();
 
   try {
     const savedBasket = localStorage.getItem(STORAGE_BASKET_KEY);
@@ -310,11 +311,27 @@ function setSingleWordState(wordLower, newState, fromFocus = false) {
  * Marks every word in the tree as Safe (1). If ALL words in the tree are already Safe (1),
  * clicking again resets them to Unchecked (0) for effortless undo!
  */
+function forceMarkWholeTreeSafe(treeId) {
+  const tree = (appState.compiled?.allTrees || []).find(t => t.treeId === treeId);
+  if (!tree) return;
+  tree.words.forEach(w => {
+    appState.ledger[w.wordLower] = 1;
+  });
+  saveSharedLedger();
+  showToast(`🔘 整树放行！已一次确权 ${tree.words.length} 个同簇考纲词`);
+  renderAll();
+}
+
 function toggleWholeTreeSafe(treeId) {
   const tree = (appState.compiled?.allTrees || []).find(t => t.treeId === treeId);
   if (!tree) return;
 
   const allAlreadySafe = tree.words.every(w => getWordState(w.wordLower) === 1);
+  if (!allAlreadySafe && appState.treeBossGuardEnabled && tree.words.length >= 6 && typeof openTreeBossCheck === "function") {
+    openTreeBossCheck(tree);
+    return;
+  }
+
   tree.words.forEach(w => {
     if (allAlreadySafe) {
       delete appState.ledger[w.wordLower];
@@ -495,6 +512,9 @@ function getFilteredTrees() {
         return st === 2 || st === 3;
       });
     }
+    if (appState.statusFilter === "SCARS") {
+      return tree.words.some(w => appState.scarSet && appState.scarSet.has(w.wordLower));
+    }
     return true;
   });
 }
@@ -507,6 +527,7 @@ function getFlatFocusQueue() {
       const st = getWordState(w.wordLower);
       if (appState.statusFilter === "UNCHECKED" && st !== 0) return;
       if (appState.statusFilter === "ISSUES" && st !== 2 && st !== 3) return;
+      if (appState.statusFilter === "SCARS" && !(appState.scarSet && appState.scarSet.has(w.wordLower))) return;
       queue.push({ wordObj: w, tree });
     });
   });
@@ -703,6 +724,17 @@ function renderHeaderAndScenes(telemetry) {
   document.getElementById("stat-safe").textContent = totals.safe;
   document.getElementById("stat-fuzzy").textContent = totals.fuzzy;
   document.getElementById("stat-blind").textContent = totals.blind;
+  const activeWordSet = new Set((appState.compiled?.sortedWords || []).map(w => w.wordLower));
+  let scarInDeck = 0;
+  if (appState.scarSet) {
+    appState.scarSet.forEach(w => { if (activeWordSet.has(w)) scarInDeck++; });
+  }
+  const statScarsEl = document.getElementById("stat-scars");
+  if (statScarsEl) statScarsEl.textContent = scarInDeck;
+  const countScarsPill = document.getElementById("count-scars-pill");
+  if (countScarsPill) countScarsPill.textContent = scarInDeck;
+  const soundBtnTop = document.getElementById("btn-sound-toggle");
+  if (soundBtnTop) soundBtnTop.textContent = appState.soundEnabled ? "🔊 音效" : "🔇 静音";
   document.getElementById("basket-count-badge").textContent = appState.basketWords.length;
 
   // Render 12 Scene Chapter Cards
@@ -760,9 +792,10 @@ function renderDrawersAndToolbar(telemetry) {
       chipsBox.innerHTML = appState.basketWords.map(wLower => {
         const st = getWordState(wLower);
         const dot = st === 3 ? "🔴" : st === 2 ? "🟡" : "⚪";
+        const scar = (appState.scarSet && appState.scarSet.has(wLower)) ? "⚡" : "";
         return `
           <span class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-300 text-xs font-mono-tech text-slate-800">
-            <span>${dot} ${escapeHtml(wLower)}</span>
+            <span>${dot}${scar} ${escapeHtml(wLower)}</span>
             <button onclick="removeWordFromBasket('${escapeHtml(wLower)}')" class="text-slate-400 hover:text-red-600 ml-0.5" title="移出实战篮">×</button>
           </span>
         `;
@@ -787,6 +820,14 @@ function renderDrawersAndToolbar(telemetry) {
   pill("btn-status-all", appState.statusFilter === "ALL");
   pill("btn-status-unchecked", appState.statusFilter === "UNCHECKED");
   pill("btn-status-issues", appState.statusFilter === "ISSUES");
+  pill("btn-status-scars", appState.statusFilter === "SCARS");
+  const bossBtn = document.getElementById("btn-boss-guard-toggle");
+  if (bossBtn) {
+    bossBtn.className = appState.treeBossGuardEnabled
+      ? "btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-800"
+      : "btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white text-slate-600 border border-slate-300 hover:bg-slate-100";
+    bossBtn.textContent = appState.treeBossGuardEnabled ? "🛡️ 大树3词守门: 开" : "🛡️ 大树守门: 关";
+  }
   pill("btn-kind-all", appState.treeKindFilter === "ALL");
   pill("btn-kind-root", appState.treeKindFilter === "ROOT_ONLY");
   pill("btn-kind-native", appState.treeKindFilter === "NATIVE_ONLY");
@@ -838,6 +879,7 @@ function renderTreeCardsView(filteredTrees) {
       const st = getWordState(w.wordLower);
       if (appState.statusFilter === "UNCHECKED") return st === 0;
       if (appState.statusFilter === "ISSUES") return st === 2 || st === 3;
+      if (appState.statusFilter === "SCARS") return appState.scarSet && appState.scarSet.has(w.wordLower);
       return true;
     });
 
@@ -860,9 +902,11 @@ function renderTreeCardsView(filteredTrees) {
             <div class="row-state-${st} py-2 px-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
+                  <button onclick="speakEnglishWord('${escapeHtml(w.word)}', event)" class="text-slate-400 hover:text-slate-800 text-xs" title="系统离线发音">🔊</button>
                   <span class="text-sm font-bold text-slate-900">${escapeHtml(w.word)}</span>
                   ${w.phonetic ? `<span class="font-mono-tech text-[11px] text-slate-500">${escapeHtml(w.phonetic)}</span>` : ""}
                   <span class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded border ${badgeColor}">${escapeHtml(w.badge)}</span>
+                  ${(appState.scarSet && appState.scarSet.has(w.wordLower)) ? `<button onclick="clearSingleWordScar('${escapeHtml(w.wordLower)}', event)" class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded bg-orange-100 text-orange-800 border border-orange-300 hover:bg-orange-200" title="曾答错或看提示（点击可消除橙标）">⚡曾错</button>` : ""}
                 </div>
                 ${showMeaning ? `
                   <div onclick="toggleWordPeek('${escapeHtml(w.wordLower)}')" class="text-slate-600 mt-0.5 leading-snug cursor-pointer">
@@ -1303,6 +1347,7 @@ async function handleMahavivoFilesUpload(event) {
 }
 
 window.addEventListener("keydown", (e) => {
+  if (typeof gkState !== "undefined" && gkState.open) return;
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
   if (appState.viewMode !== "FOCUS") return;
