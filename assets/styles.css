@@ -117,13 +117,22 @@ body {
   background: linear-gradient(to bottom, var(--bg-canvas) 62%, rgba(0, 0, 0, 0));
 }
 
-/* Floating Glass Header */
+/* Floating Glass Header (backdrop-filter on ::before keeps viewport as containing block for fixed mobile popovers) */
 .top-capsule-bar {
+  position: relative;
+}
+.top-capsule-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--bg-glass);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--border-hair);
   box-shadow: 0 4px 20px -6px rgba(15, 23, 42, 0.06);
+  z-index: -1;
+  pointer-events: none;
 }
 
 .nav-pill {
@@ -250,9 +259,10 @@ body {
   padding: 12px 14px;
   box-shadow: var(--shadow-pop);
   opacity: 0;
+  visibility: hidden;
   transform: translateY(-4px);
   pointer-events: none;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0s linear 0.15s;
   z-index: 38;
 }
 .etymology-pop::before {
@@ -265,8 +275,10 @@ body {
 }
 .etymology-pop[data-visible="true"] {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0);
   pointer-events: auto;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0s linear 0s;
 }
 
 @media (max-width: 639px) {

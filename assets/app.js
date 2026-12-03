@@ -171,19 +171,34 @@ function rebuildTierLookupSets() {
   appState.tierLookupSets.toeflPureSet = new Set((appState.rawDecks.toefl_pure || []).map(x => x.wordLower || x.word.toLowerCase()));
 }
 
-function getEffectiveDeckWords(deckId) {
+function normalizeAndSortDeckWords(rawWords) {
+  return (rawWords || []).map(item => ({
+    word: item.word,
+    wordLower: (item.wordLower || item.word || "").toLowerCase().trim()
+  })).sort((a, b) => a.wordLower.localeCompare(b.wordLower));
+}
+
+function getCanonicalDeckSortedWords(deckId) {
+  return normalizeAndSortDeckWords(appState.rawDecks[deckId] || []);
+}
+
+function getDeltaDeckRawWords(deckId) {
   const base = appState.rawDecks[deckId] || [];
-  if (!appState.deltaOnly) return base;
   if (deckId === "cet6") {
-    return base.filter(w => !appState.tierLookupSets.cet4Set.has(w.wordLower || w.word.toLowerCase()));
+    return base.filter(w => !appState.tierLookupSets.cet4Set.has((w.wordLower || w.word || "").toLowerCase().trim()));
   }
   if (deckId === "toefl") {
     return base.filter(w => {
-      const k = w.wordLower || w.word.toLowerCase();
+      const k = (w.wordLower || w.word || "").toLowerCase().trim();
       return !appState.tierLookupSets.cet4Set.has(k) && !appState.tierLookupSets.cet6Set.has(k);
     });
   }
   return base;
+}
+
+function getEffectiveDeckWords(deckId) {
+  if (!appState.deltaOnly) return appState.rawDecks[deckId] || [];
+  return getDeltaDeckRawWords(deckId);
 }
 
 function recompileActiveDeck() {
@@ -753,15 +768,6 @@ function copyTextSafe(text, successMsg) {
 const POP_IDS = ["deck", "chapter", "filter", "sync", "guide"];
 const popTimers = { open: null, close: null };
 
-function findEtyPopById(treeId) {
-  if (typeof document === "undefined" || !document.querySelectorAll) return null;
-  const pops = document.querySelectorAll("[data-ety-pop]");
-  for (let i = 0; i < pops.length; i++) {
-    if (pops[i].getAttribute("data-ety-pop") === treeId) return pops[i];
-  }
-  return null;
-}
-
 function clampFloatingPanelToViewport(panel) {
   if (!panel || typeof window === "undefined" || !panel.getBoundingClientRect) return;
   if ((window.innerWidth || 1024) < 640) {
@@ -1264,6 +1270,8 @@ function renderCh00AffixView() {
 }
 
 function renderTreeCardsView(filteredTrees) {
+  appState.hoveredWordLower = null;
+  appState.hoveredWordRaw = null;
   const container = document.getElementById("view-tree-container");
   const loadMoreBox = document.getElementById("tree-load-more-box");
   if (!container) return;
@@ -1517,7 +1525,7 @@ function renderFocusCardView() {
 }
 
 function renderEngineeringDock(telemetry) {
-  const sortedWords = appState.compiled ? appState.compiled.sortedWords : [];
+  const sortedWords = getCanonicalDeckSortedWords(appState.activeDeckId);
   const saveKey = encodeDeckSaveKey(appState.activeDeckId, sortedWords, appState.ledger);
   const byteLen = Math.ceil(sortedWords.length / 4);
 
@@ -1550,6 +1558,8 @@ function renderEngineeringDock(telemetry) {
 }
 
 function renderAll() {
+  appState.hoveredWordLower = null;
+  appState.hoveredWordRaw = null;
   const telemetry = computeTelemetry();
   renderHeaderAndScenes(telemetry);
   renderFilterPopoverControls();
@@ -1762,7 +1772,7 @@ function setActiveDockTab(tab) {
 }
 
 function copySaveKey() {
-  const sortedWords = appState.compiled ? appState.compiled.sortedWords : [];
+  const sortedWords = getCanonicalDeckSortedWords(appState.activeDeckId);
   const key = encodeDeckSaveKey(appState.activeDeckId, sortedWords, appState.ledger);
   copyTextSafe(key, "存档码已复制");
 }
@@ -1771,14 +1781,22 @@ function importSaveKeyFromInput() {
   const raw = document.getElementById("save-key-input")?.value || "";
   try {
     const { deckId, count, states } = decodeDeckSaveKey(raw);
+    const targetDeckId = MAHAVIVO_SOURCES[deckId] ? deckId : appState.activeDeckId;
     if (MAHAVIVO_SOURCES[deckId] && deckId !== appState.activeDeckId) {
       appState.activeDeckId = deckId;
       appState.deltaOnly = false;
       recompileActiveDeck();
     }
-    const words = appState.compiled ? appState.compiled.sortedWords : [];
+    const fullWords = getCanonicalDeckSortedWords(targetDeckId);
+    let words = fullWords;
+    if (count !== fullWords.length && (targetDeckId === "cet6" || targetDeckId === "toefl")) {
+      const deltaWords = normalizeAndSortDeckWords(getDeltaDeckRawWords(targetDeckId));
+      if (count === deltaWords.length) {
+        words = deltaWords;
+      }
+    }
     if (words.length !== count) {
-      throw new Error(`存档码为 ${count} 词，当前词库为 ${words.length} 词`);
+      throw new Error(`存档码为 ${count} 词，当前词库为 ${fullWords.length} 词`);
     }
     for (let i = 0; i < count; i++) {
       const wKey = words[i].wordLower;
@@ -1821,13 +1839,13 @@ function handleResetProgressClick() {
 
 function copyDiagnosticPayload() {
   const telemetry = computeTelemetry();
-  const saveKey = encodeDeckSaveKey(appState.activeDeckId, appState.compiled?.sortedWords || [], appState.ledger);
+  const saveKey = encodeDeckSaveKey(appState.activeDeckId, getCanonicalDeckSortedWords(appState.activeDeckId), appState.ledger);
   copyTextSafe(buildFullDiagnosticMarkdown(telemetry, saveKey), "已复制词单文本");
 }
 
 function downloadDiagnosticMarkdown() {
   const telemetry = computeTelemetry();
-  const saveKey = encodeDeckSaveKey(appState.activeDeckId, appState.compiled?.sortedWords || [], appState.ledger);
+  const saveKey = encodeDeckSaveKey(appState.activeDeckId, getCanonicalDeckSortedWords(appState.activeDeckId), appState.ledger);
   const md = buildFullDiagnosticMarkdown(telemetry, saveKey);
   const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);

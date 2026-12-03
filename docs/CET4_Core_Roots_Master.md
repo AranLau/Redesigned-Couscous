@@ -35,7 +35,7 @@
 | B. 否定、反转与程度词缀 | **in- / im- / il- / ir-** | 不；无 (not) | inevitable (必然的), irregular (不规则的), illiterate (文盲的) |
 | B. 否定、反转与程度词缀 | **non-** | 非；无 (not, absence of) | nonsense (废话), nonprofit (非营利的), nonverbal (非语言的) |
 | B. 否定、反转与程度词缀 | **contra- / counter-** | 反对；逆向 (against) | contradict (反驳/矛盾), counteract (抵消), counterpart (对应方) |
-| B. 否定、反转与程度词缀 | **anti-** | 抗；防；反 (against, opposite) | anticipate (预期/先于行动), antibiotic (抗生素), anxiety-free |
+| B. 否定、反转与程度词缀 | **anti-** | 抗；防；反 (against, opposite) | anticipate (预期/先于行动), antibiotic (抗生素), antonym (反义词) |
 | B. 否定、反转与程度词缀 | **mis-** | 错误；不当 (wrongly, badly) | mislead (误导), misinterpret (误解), misfortune (不幸) |
 | B. 否定、反转与程度词缀 | **mal-** | 坏；恶；失调 (bad, ill) | malfunction (故障), malnutrition (营养不良), malicious (恶意的) |
 | B. 否定、反转与程度词缀 | **over-** | 过度；越过；覆盖 (excessive, above) | override (强制覆盖), overwhelm (压倒), overlook (忽视/俯瞰) |

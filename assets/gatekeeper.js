@@ -10,6 +10,7 @@ const STORAGE_GK_MODE_KEY    = "cet4_triage_v2_gk_answer_mode";
 let synthAudioCtx = null;
 let dictAudioPlayer = null;
 let ttsSpeakTimer = null;
+let speakRequestSeq = 0;
 
 const gkState = {
   open: false,
@@ -231,20 +232,25 @@ function speakEnglishWord(word, event) {
   const cleanWord = String(word || "").trim();
   if (!cleanWord) return;
 
+  const reqId = ++speakRequestSeq;
+
   const btnEl = event && event.target && event.target.closest ? event.target.closest(".speaker-btn") : null;
   if (typeof document !== "undefined" && document.querySelectorAll) {
     const activeBtns = document.querySelectorAll('.speaker-btn[data-speaking="true"]');
     for (let i = 0; i < activeBtns.length; i++) activeBtns[i].removeAttribute("data-speaking");
   }
   if (btnEl) btnEl.setAttribute("data-speaking", "true");
-  const clearSpeakerAnim = () => { if (btnEl) btnEl.removeAttribute("data-speaking"); };
+  const clearSpeakerAnim = () => {
+    if (reqId !== speakRequestSeq) return;
+    if (btnEl) btnEl.removeAttribute("data-speaking");
+  };
 
   const accent = typeof getRule === "function" ? getRule("tts.accent", "us") : "us";
   const urls = buildDictionaryAudioUrls(cleanWord, accent);
 
   clearTimeout(ttsSpeakTimer);
   try {
-    if ("speechSynthesis" in window && window.speechSynthesis.speaking) {
+    if ("speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
       window.speechSynthesis.cancel();
     }
   } catch (_) {}
@@ -259,6 +265,8 @@ function speakEnglishWord(word, event) {
       dictAudioPlayer = new Audio();
       dictAudioPlayer.preload = "auto";
     } else {
+      dictAudioPlayer.onended = null;
+      dictAudioPlayer.onerror = null;
       dictAudioPlayer.pause();
     }
   } catch (_) {
@@ -268,21 +276,27 @@ function speakEnglishWord(word, event) {
 
   let urlIndex = 0;
   const tryPlayNextUrl = () => {
+    if (reqId !== speakRequestSeq) return;
     if (urlIndex >= urls.length) {
       speakViaBrowserTtsFallback(cleanWord, accent, clearSpeakerAnim);
       return;
     }
     const currentUrl = urls[urlIndex++];
-    dictAudioPlayer.onended = clearSpeakerAnim;
-    dictAudioPlayer.onerror = () => {
+    let advanced = false;
+    const advanceOnError = () => {
+      if (advanced || reqId !== speakRequestSeq) return;
+      advanced = true;
       tryPlayNextUrl();
     };
+    dictAudioPlayer.onended = () => {
+      if (reqId !== speakRequestSeq) return;
+      clearSpeakerAnim();
+    };
+    dictAudioPlayer.onerror = advanceOnError;
     dictAudioPlayer.src = currentUrl;
     const playPromise = dictAudioPlayer.play();
     if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        tryPlayNextUrl();
-      });
+      playPromise.catch(advanceOnError);
     }
   };
 
@@ -560,7 +574,9 @@ function enqueueInterleavedRetest(failedItem) {
   const wKey = failedItem.wordObj.wordLower;
   const rec = gkState.records[wKey];
   const maxRetests = typeof getRule === "function" ? getRule("gatekeeper.maxRetestsPerWord", 1) : 1;
-  if (!rec || rec.retries >= maxRetests || failedItem.stepMode === "filler") return;
+  if (!rec || rec.retries >= maxRetests || failedItem.stepMode === "filler") {
+    return { scheduled: false, gap: 0 };
+  }
   rec.retries++;
 
   const configuredGap = typeof getRule === "function" ? getRule("gatekeeper.retestGap", 2) : 2;
@@ -597,6 +613,7 @@ function enqueueInterleavedRetest(failedItem) {
     tree: failedItem.tree,
     stepMode: "retest"
   });
+  return { scheduled: true, gap: targetGap };
 }
 
 function evaluateCurrentAnswer(isCorrect, detail = {}) {
@@ -635,8 +652,12 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
       receiptLabel = `答对 → ${safeLabel}`;
     } else if (item.stepMode === "initial" && usedHintThisStep) {
       rec.firstTryClean = false;
-      enqueueInterleavedRetest(item);
-      receiptLabel = "用了提示，稍后再测一次";
+      const hintRetest = enqueueInterleavedRetest(item);
+      receiptLabel = !hintRetest.scheduled
+        ? `用了提示 → 留入 ${gapLabel}`
+        : hintRetest.gap === 0
+          ? "用了提示，下题复测"
+          : "用了提示，稍后再测一次";
     } else if (item.stepMode === "retest" && cleanUnassisted) {
       rec.retestPassed = true;
       rec.resolved = true;
@@ -690,23 +711,29 @@ function evaluateCurrentAnswer(isCorrect, detail = {}) {
     playSynthSfx("miss");
     if (appState.soundEnabled) speakEnglishWord(item.wordObj.word);
 
+    let retestInfo = { scheduled: false, gap: 0 };
     if (item.stepMode === "initial") {
       rec.firstTryClean = false;
-      enqueueInterleavedRetest(item);
+      retestInfo = enqueueInterleavedRetest(item);
     } else if (item.stepMode === "retest") {
       rec.retestPassed = false;
       rec.resolved = false;
       rec.finalTier = 3;
     }
 
-    const gapCount = typeof getRule === "function" ? getRule("gatekeeper.retestGap", 2) : 2;
+    const initialMissLabel = !retestInfo.scheduled
+      ? `答错 · 记 ${missLabel}，留入 ${gapLabel}`
+      : retestInfo.gap === 0
+        ? `答错 · 记 ${missLabel}，下题复测`
+        : `答错 · 记 ${missLabel}，隔 ${retestInfo.gap} 题再测`;
+
     gkState.lastOutcome = {
       ok: false,
       label: item.stepMode === "retest"
         ? `复测未过 → 留入 ${gapLabel}`
         : isFiller
           ? "答错，看一眼释义继续"
-          : `答错 · 记 ${missLabel}，隔 ${gapCount} 题再测`,
+          : initialMissLabel,
       accent: "red",
       ...detail
     };
@@ -897,8 +924,8 @@ function renderGatekeeperModal() {
     if (gkState.combo >= 2 && gkState.phase === "quiz") {
       comboEl.classList.remove("hidden");
       comboEl.className = isBurst
-        ? "font-mono-tech text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-400 text-slate-950"
-        : "font-mono-tech text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-500/25 text-emerald-300";
+        ? "shrink-0 font-mono-tech text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-400 text-slate-950"
+        : "shrink-0 font-mono-tech text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-500/25 text-emerald-300";
       comboEl.textContent = `x${gkState.combo}`;
     } else {
       comboEl.classList.add("hidden");
@@ -908,7 +935,7 @@ function renderGatekeeperModal() {
   const displayPct = gkState.phase === "debrief" ? 0 : armorPct;
   if (frontBar) {
     frontBar.style.width = `${displayPct}%`;
-    frontBar.className = `gk-armor-front h-full rounded-full ${isBurst ? "bg-amber-400" : "bg-emerald-400"}`;
+    frontBar.className = `gk-armor-front relative h-full rounded-full ${isBurst ? "bg-amber-400" : "bg-emerald-400"}`;
   }
   if (trailBar) {
     trailBar.style.width = `${displayPct}%`;
@@ -1048,7 +1075,7 @@ function renderGatekeeperModal() {
           ${escapeHtml(q.skeleton)}
         </div>
       </div>
-      <form onsubmit="submitGatekeeperCloze(event)" class="flex items-center gap-2 mt-1.5">
+      <form data-gk-form="cloze" class="flex items-center gap-2 mt-1.5">
         <input
           id="gk-cloze-input"
           type="text"
@@ -1154,6 +1181,14 @@ if (typeof document !== "undefined") {
       toggleSoundEnabled();
     } else if (action === "close") {
       closeGatekeeperModal();
+    }
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target && e.target.closest ? e.target.closest("[data-gk-form]") : null;
+    if (!form) return;
+    if (form.getAttribute("data-gk-form") === "cloze") {
+      submitGatekeeperCloze(e);
     }
   });
 }
