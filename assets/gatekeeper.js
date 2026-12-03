@@ -496,7 +496,7 @@ function pickTreeBossWords(tree) {
     const hasScar = appState.scarSet && appState.scarSet.has(w.wordLower) ? 0 : 1;
     const st = getWordState(w.wordLower);
     const stPri = st === 3 ? 0 : st === 2 ? 1 : st === 0 ? 2 : 3;
-    const tierPri = w.badge === "纯TOEFL" ? 0 : w.badge === "CET6+" ? 1 : 2;
+    const tierPri = w.badge === "TOEFL+" ? 0 : w.badge === "CET6+" ? 1 : 2;
     return hasScar * 1000 + stPri * 100 + tierPri * 10 - Math.min(9, w.word.length);
   };
   const bossCount = typeof getRule === "function" ? getRule("gatekeeper.treeBossCount", 3) : 3;
@@ -817,8 +817,10 @@ function applyGatekeeperSettlement() {
     }
   });
 
-  appState.basketWords = remainingBlindWords;
-  if (remainingBlindWords.length === 0) {
+  const testedWordSet = new Set(gkState.baseWords.map(x => x.wordObj.wordLower));
+  const preservedOtherDeckWords = appState.basketWords.filter(w => !testedWordSet.has(w));
+  appState.basketWords = preservedOtherDeckWords.concat(remainingBlindWords);
+  if (appState.basketWords.length === 0) {
     appState.basketDrawerOpen = false;
   }
   saveSharedLedger();

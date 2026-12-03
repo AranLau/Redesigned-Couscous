@@ -330,6 +330,8 @@ function tryFastPatchSingleWordDom(wordLower, nextState) {
   }
   if (!matchedRow) return false;
 
+  appState.expandedTouchWord = null;
+  matchedRow.setAttribute("data-row-expanded", "false");
   const wordTextEl = matchedRow.querySelector("[data-word-title]");
   if (wordTextEl) wordTextEl.style.opacity = nextState === 1 ? "0.56" : "1";
 
@@ -365,7 +367,7 @@ function tryFastPatchSingleWordDom(wordLower, nextState) {
       cardEl.classList.toggle("root-sheet-done", allSafe);
 
       const safeCounterEl = cardEl.querySelector("[data-tree-safe-count]");
-      if (safeCounterEl) safeCounterEl.textContent = `Safe ${safeCnt}/${totalW}`;
+      if (safeCounterEl) safeCounterEl.textContent = `${safeCnt}/${totalW}`;
 
       const wholeBtn = cardEl.querySelector("[data-action='tree-safe']");
       if (wholeBtn) {
@@ -413,6 +415,7 @@ function setSingleWordState(wordLower, newState, fromFocus = false) {
     return;
   }
 
+  appState.expandedTouchWord = null;
   if (!tryFastPatchSingleWordDom(wordLower, next)) {
     renderAll();
   }
@@ -750,6 +753,31 @@ function copyTextSafe(text, successMsg) {
 const POP_IDS = ["deck", "chapter", "filter", "sync", "guide"];
 const popTimers = { open: null, close: null };
 
+function findEtyPopById(treeId) {
+  if (typeof document === "undefined" || !document.querySelectorAll) return null;
+  const pops = document.querySelectorAll("[data-ety-pop]");
+  for (let i = 0; i < pops.length; i++) {
+    if (pops[i].getAttribute("data-ety-pop") === treeId) return pops[i];
+  }
+  return null;
+}
+
+function clampFloatingPanelToViewport(panel) {
+  if (!panel || typeof window === "undefined" || !panel.getBoundingClientRect) return;
+  if ((window.innerWidth || 1024) < 640) {
+    panel.style.marginLeft = "";
+    return;
+  }
+  panel.style.marginLeft = "0px";
+  const rect = panel.getBoundingClientRect();
+  const vw = window.innerWidth || 1024;
+  if (rect.right > vw - 12) {
+    panel.style.marginLeft = `${Math.round((vw - 12) - rect.right)}px`;
+  } else if (rect.left < 12) {
+    panel.style.marginLeft = `${Math.round(12 - rect.left)}px`;
+  }
+}
+
 function syncPopoverDom() {
   if (typeof document === "undefined") return;
   const pinTxt = typeof t === "function" ? t("popover.pin") : "固定";
@@ -768,7 +796,11 @@ function syncPopoverDom() {
       btn.setAttribute("data-pinned", isPinned ? "true" : "false");
       btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
     }
-    if (panel) panel.setAttribute("data-visible", isOpen ? "true" : "false");
+    if (panel) {
+      panel.setAttribute("data-visible", isOpen ? "true" : "false");
+      if (isOpen) clampFloatingPanelToViewport(panel);
+      else panel.style.marginLeft = "";
+    }
     if (pinIcon) pinIcon.classList.toggle("hidden", !isPinned);
     if (badge) badge.textContent = isPinned ? pinnedTxt : pinTxt;
   });
@@ -1055,6 +1087,12 @@ function renderHeaderAndScenes(telemetry) {
   setTxt("hdr-stat-safe", totals.safe);
   setTxt("hdr-stat-fuzzy", totals.fuzzy);
   setTxt("hdr-stat-blind", totals.blind);
+  const mobIssueDot = document.getElementById("hdr-mobile-issue-dot");
+  if (mobIssueDot) {
+    const hasIssues = (totals.fuzzy + totals.blind) > 0;
+    mobIssueDot.classList.toggle("hidden", !hasIssues);
+    mobIssueDot.className = `sm:hidden ${hasIssues ? "" : "hidden "}geo-dot ${totals.blind > 0 ? "geo-dot-gap" : "geo-dot-hazy"}`;
+  }
 
   const activeWordSet = new Set((appState.compiled?.sortedWords || []).map(w => w.wordLower));
   let scarInDeck = 0;
@@ -1295,19 +1333,21 @@ function renderTreeCardsView(filteredTrees) {
           data-meaning-peeked="${isPeeked ? "true" : "false"}"
           class="word-row"
         >
-          <div class="flex items-center gap-2 min-w-0 flex-1">
-            <button type="button" class="speaker-btn" data-action="speak-word" data-word="${escapeHtml(w.word)}" aria-label="朗读 ${escapeHtml(w.word)}" title="${tipSpeak}">
+          <div class="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+            <button type="button" class="speaker-btn mt-0.5 sm:mt-0" data-action="speak-word" data-word="${escapeHtml(w.word)}" aria-label="朗读 ${escapeHtml(w.word)}" title="${tipSpeak}">
               ${appSpeakerSvg()}
             </button>
-            <div class="flex items-baseline gap-2 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
-              <span class="inline-flex items-center gap-1.5 shrink-0">
-                <span data-word-title class="font-semibold text-[15px] tracking-tight" style="${st === 1 ? "opacity:0.56;" : ""}">${escapeHtml(w.word)}</span>
-                <span data-basket-cue class="geo-dot-basket ${inBasket ? "" : "hidden"}" title="已在词篮中"></span>
-              </span>
-              ${w.phonetic ? `<span class="text-xs font-mono-tech shrink-0" style="color: var(--text-mute);">${escapeHtml(w.phonetic)}</span>` : ""}
-              ${w.badge && w.badge !== "CET4" ? `<span class="text-[10px] font-mono-tech px-1.5 py-0.2 rounded shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">${escapeHtml(w.badge)}</span>` : ""}
-              ${hasScar ? `<button type="button" data-action="clear-scar" data-word="${escapeHtml(w.wordLower)}" class="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-0.5 rounded-full bg-orange-500/15 text-orange-500 font-medium shrink-0" title="${tipScar}">${appBoltSvg()}${missLabel}</button>` : ""}
-              <span data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="text-xs sm:text-[13px] truncate ${appState.blindMeaningMode ? "meaning-masked cursor-pointer" : ""}" style="color: var(--text-sec);">${escapeHtml(w.meaning)}</span>
+            <div class="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2">
+              <div class="flex items-baseline gap-1.5 flex-wrap min-w-0 shrink-0 max-w-full">
+                <span class="inline-flex items-center gap-1.5 max-w-full">
+                  <span data-word-title class="font-semibold text-[15px] tracking-tight break-all sm:break-normal" style="${st === 1 ? "opacity:0.56;" : ""}">${escapeHtml(w.word)}</span>
+                  <span data-basket-cue class="geo-dot-basket ${inBasket ? "" : "hidden"}" title="已在词篮中"></span>
+                </span>
+                ${w.phonetic ? `<span class="text-xs font-mono-tech truncate max-w-[180px]" style="color: var(--text-mute);">${escapeHtml(w.phonetic)}</span>` : ""}
+                ${w.badge && w.badge !== "CET4" ? `<span class="text-[10px] font-mono-tech px-1.5 py-0.2 rounded shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">${escapeHtml(w.badge)}</span>` : ""}
+                ${hasScar ? `<button type="button" data-action="clear-scar" data-word="${escapeHtml(w.wordLower)}" class="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-0.5 rounded-full bg-orange-500/15 text-orange-500 font-medium shrink-0" title="${tipScar}">${appBoltSvg()}${missLabel}</button>` : ""}
+              </div>
+              <span data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="text-xs sm:text-[13px] truncate min-w-0 ${appState.blindMeaningMode ? "meaning-masked cursor-pointer" : ""}" style="color: var(--text-sec);">${escapeHtml(w.meaning)}</span>
             </div>
           </div>
 
@@ -1337,35 +1377,61 @@ function renderTreeCardsView(filteredTrees) {
 
     return `
       <article data-tree-card="${escapeHtml(tree.treeId)}" class="root-sheet ${allSafe ? "root-sheet-done" : ""}">
-        <div class="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-2 min-w-0 relative" data-ety-wrap="${escapeHtml(tree.treeId)}">
-            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">
-              ${tree.kind === "root_tree" ? rootTag : clusterTag}
-            </span>
-            <h3 class="font-semibold text-[15px] tracking-tight truncate">${escapeHtml(shortTitle)}</h3>
-            ${shortMeaning ? `<span class="text-xs truncate" style="color: var(--text-sec);">${escapeHtml(shortMeaning)}</span>` : ""}
+        <div class="px-3.5 sm:px-5 py-3 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">
+                ${tree.kind === "root_tree" ? rootTag : clusterTag}
+              </span>
+              <h3 class="font-semibold text-[15px] tracking-tight break-words min-w-0">${escapeHtml(shortTitle)}</h3>
+              ${shortMeaning ? `<span class="hidden sm:inline text-xs truncate min-w-0" style="color: var(--text-sec);">${escapeHtml(shortMeaning)}</span>` : ""}
+              ${hasEty ? `
+                <div class="hidden sm:inline-block relative shrink-0" data-ety-wrap="${escapeHtml(tree.treeId)}">
+                  <button type="button" data-action="ety-pin" data-tree-id="${escapeHtml(tree.treeId)}"
+                    class="text-[11px] px-2 py-0.5 rounded-full border transition whitespace-nowrap"
+                    style="background: ${etyPinned ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${etyPinned ? 'var(--ring-pin)' : 'var(--border-hair)'}; color: var(--text-sec);">
+                    ${etyPinned ? etyPinLbl : etyBtnLbl}
+                  </button>
+                  <div class="etymology-pop" data-ety-pop="${escapeHtml(tree.treeId)}" data-visible="${etyOpen ? 'true' : 'false'}">
+                    ${tree.subtitle ? `<p class="text-xs leading-relaxed" style="color: var(--text-main);">${escapeHtml(tree.subtitle)}</p>` : ""}
+                    ${tree.hook ? `<p class="text-[11px] mt-1.5 pt-1.5 border-t" style="border-color: var(--border-hair); color: var(--text-sec);">${escapeHtml(tree.hook)}</p>` : ""}
+                  </div>
+                </div>
+              ` : ""}
+            </div>
 
-            ${hasEty ? `
-              <button type="button" data-action="ety-pin" data-tree-id="${escapeHtml(tree.treeId)}"
-                class="text-[11px] px-2 py-0.5 rounded-full border transition shrink-0"
-                style="background: ${etyPinned ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${etyPinned ? 'var(--ring-pin)' : 'var(--border-hair)'}; color: var(--text-sec);">
-                ${etyPinned ? etyPinLbl : etyBtnLbl}
-              </button>
-              <div class="etymology-pop" data-ety-pop="${escapeHtml(tree.treeId)}" data-visible="${etyOpen ? 'true' : 'false'}">
-                ${tree.subtitle ? `<p class="text-xs leading-relaxed" style="color: var(--text-main);">${escapeHtml(tree.subtitle)}</p>` : ""}
-                ${tree.hook ? `<p class="text-[11px] mt-1.5 pt-1.5 border-t" style="border-color: var(--border-hair); color: var(--text-sec);">${escapeHtml(tree.hook)}</p>` : ""}
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span data-tree-safe-count class="text-[11px] font-mono-tech whitespace-nowrap" style="color: var(--text-mute);">${safeCnt}/${totalW}</span>
+              <div class="root-head-actions flex items-center gap-1">
+                <button type="button" data-action="tree-safe" data-tree-id="${escapeHtml(tree.treeId)}" data-selected="${allSafe ? "true" : "false"}" class="soft-chip" title="${tipTreeSafe}">
+                  <span class="geo-dot geo-dot-safe"></span><span data-tree-safe-text>${escapeHtml(wholeBtnText)}</span>
+                </button>
               </div>
-            ` : ""}
-          </div>
-
-          <div class="flex items-center gap-2 shrink-0">
-            <span data-tree-safe-count class="text-[11px] font-mono-tech" style="color: var(--text-mute);">Safe ${safeCnt}/${totalW}</span>
-            <div class="root-head-actions flex items-center gap-1">
-              <button type="button" data-action="tree-safe" data-tree-id="${escapeHtml(tree.treeId)}" data-selected="${allSafe ? "true" : "false"}" class="soft-chip" title="${tipTreeSafe}">
-                <span class="geo-dot geo-dot-safe"></span><span data-tree-safe-text>${escapeHtml(wholeBtnText)}</span>
-              </button>
             </div>
           </div>
+
+          ${(shortMeaning || hasEty) ? `
+            <div class="sm:hidden flex items-center justify-between gap-2 pt-0.5">
+              <span class="text-xs leading-snug min-w-0 flex-1" style="color: var(--text-sec);">${escapeHtml(shortMeaning)}</span>
+              ${hasEty ? `
+                <div class="relative shrink-0" data-ety-wrap="${escapeHtml(tree.treeId)}">
+                  <button type="button" data-action="ety-pin" data-tree-id="${escapeHtml(tree.treeId)}"
+                    class="text-[11px] px-2 py-0.5 rounded-full border transition whitespace-nowrap"
+                    style="background: ${etyPinned ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${etyPinned ? 'var(--ring-pin)' : 'var(--border-hair)'}; color: var(--text-sec);">
+                    ${etyPinned ? etyPinLbl : etyBtnLbl}
+                  </button>
+                  <div class="etymology-pop" data-ety-pop="${escapeHtml(tree.treeId)}" data-visible="${etyOpen ? 'true' : 'false'}">
+                    <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b" style="border-color: var(--border-hair);">
+                      <span class="text-[11px] font-semibold">${escapeHtml(shortTitle)}</span>
+                      <button type="button" data-action="ety-close" class="text-xs px-1.5 py-0.5 rounded" style="color: var(--text-sec);">收起 ×</button>
+                    </div>
+                    ${tree.subtitle ? `<p class="text-xs leading-relaxed" style="color: var(--text-main);">${escapeHtml(tree.subtitle)}</p>` : ""}
+                    ${tree.hook ? `<p class="text-[11px] mt-1.5 pt-1.5 border-t" style="border-color: var(--border-hair); color: var(--text-sec);">${escapeHtml(tree.hook)}</p>` : ""}
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
         </div>
 
         <div>${rowsHtml}</div>
@@ -1859,6 +1925,11 @@ if (typeof document !== "undefined") {
         toggleWordPeek(actionEl.getAttribute("data-word") || "");
       } else if (action === "tree-safe") {
         toggleWholeTreeSafe(actionEl.getAttribute("data-tree-id") || "");
+      } else if (action === "ety-close") {
+        e.stopPropagation();
+        appState.etymology.activeTreeId = null;
+        appState.etymology.pinned = false;
+        renderAll();
       } else if (action === "ety-pin") {
         e.stopPropagation();
         const tId = actionEl.getAttribute("data-tree-id") || "";
@@ -1871,6 +1942,10 @@ if (typeof document !== "undefined") {
         }
         if (typeof playSynthSfx === "function") playSynthSfx("click");
         renderAll();
+        if (appState.etymology.activeTreeId && document.querySelectorAll) {
+          const visPops = document.querySelectorAll('[data-ety-pop][data-visible="true"]');
+          for (let i = 0; i < visPops.length; i++) clampFloatingPanelToViewport(visPops[i]);
+        }
       } else if (action === "select-deck") {
         selectDeckById(actionEl.getAttribute("data-deck-id") || "cet4");
       } else if (action === "select-scene") {
@@ -1976,13 +2051,16 @@ if (typeof document !== "undefined") {
       if (etyWrap && !appState.etymology.pinned) {
         const tId = etyWrap.getAttribute("data-ety-wrap");
         if (appState.etymology.activeTreeId !== tId) {
-          if (appState.etymology.activeTreeId) {
-            const prevPop = document.querySelector(`[data-ety-pop="${appState.etymology.activeTreeId}"]`);
-            if (prevPop) prevPop.setAttribute("data-visible", "false");
+          if (appState.etymology.activeTreeId && document.querySelectorAll) {
+            const prevPops = document.querySelectorAll('[data-ety-pop][data-visible="true"]');
+            for (let i = 0; i < prevPops.length; i++) prevPops[i].setAttribute("data-visible", "false");
           }
           appState.etymology.activeTreeId = tId;
           const pop = etyWrap.querySelector("[data-ety-pop]");
-          if (pop) pop.setAttribute("data-visible", "true");
+          if (pop) {
+            pop.setAttribute("data-visible", "true");
+            clampFloatingPanelToViewport(pop);
+          }
         }
       }
     });

@@ -1,13 +1,13 @@
 /* ==========================================================================
-   Redesigned-Couscous V4 · Quiet Canvas & Morphing Capsule Stylesheet
+   Redesigned-Couscous V4 · Quiet Canvas & Multi-Device Compatibility Layer
    ========================================================================== */
 :root {
   color-scheme: light;
   --bg-canvas: #f7f8fa;
   --bg-sheet: #ffffff;
   --bg-subtle: #eff2f6;
-  --bg-hover: #f5f7fa;
-  --bg-glass: rgba(255, 255, 255, 0.86);
+  --bg-hover: #f4f6f9;
+  --bg-glass: rgba(255, 255, 255, 0.88);
   --bg-popover: rgba(255, 255, 255, 0.98);
   --text-main: #0f172a;
   --text-sec: #475569;
@@ -21,10 +21,11 @@
   --dot-gap: #f43f5e;
   --dot-basket: #10b981;
   --track-bg: rgba(15, 23, 42, 0.05);
-  --seg-hover: rgba(15, 23, 42, 0.05);
+  --track-solid: #eef1f6;
+  --seg-hover: rgba(15, 23, 42, 0.06);
   --seg-active-bg: #ffffff;
-  --seg-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 0 0 0.5px rgba(15, 23, 42, 0.06);
-  --shadow-pop: 0 18px 42px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  --seg-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.12), 0 0 0 0.5px rgba(15, 23, 42, 0.06);
+  --shadow-pop: 0 18px 42px -12px rgba(15, 23, 42, 0.18), 0 4px 12px -2px rgba(15, 23, 42, 0.07);
   --island-bg: rgba(15, 23, 42, 0.95);
   --island-border: rgba(255, 255, 255, 0.13);
   --island-text: #f8fafc;
@@ -36,13 +37,13 @@ html.dark {
   --bg-sheet: #12161f;
   --bg-subtle: #1b202c;
   --bg-hover: #171c27;
-  --bg-glass: rgba(18, 22, 31, 0.84);
+  --bg-glass: rgba(18, 22, 31, 0.86);
   --bg-popover: rgba(22, 27, 38, 0.98);
   --text-main: #f1f5f9;
   --text-sec: #94a3b8;
   --text-mute: #64748b;
   --border-hair: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.16);
   --ring-pin: #e2e8f0;
   --dot-idle: rgba(148, 163, 184, 0.38);
   --dot-safe: #94a3b8;
@@ -50,10 +51,11 @@ html.dark {
   --dot-gap: #fb7185;
   --dot-basket: #34d399;
   --track-bg: rgba(255, 255, 255, 0.06);
-  --seg-hover: rgba(255, 255, 255, 0.06);
-  --seg-active-bg: #232a39;
-  --seg-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.38), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
-  --shadow-pop: 0 22px 48px -12px rgba(0, 0, 0, 0.68), 0 4px 14px -2px rgba(0, 0, 0, 0.42);
+  --track-solid: #1f2635;
+  --seg-hover: rgba(255, 255, 255, 0.07);
+  --seg-active-bg: #2b3447;
+  --seg-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  --shadow-pop: 0 22px 48px -12px rgba(0, 0, 0, 0.72), 0 4px 14px -2px rgba(0, 0, 0, 0.45);
   --island-bg: rgba(22, 27, 38, 0.96);
   --island-border: rgba(255, 255, 255, 0.15);
   --island-text: #f8fafc;
@@ -61,8 +63,13 @@ html.dark {
 
 * { box-sizing: border-box; }
 
+html, body {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
+  padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
   background-color: var(--bg-canvas);
   color: var(--text-main);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -72,6 +79,13 @@ body {
 
 .font-mono-tech {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Switch desktop vs touch subtitle hint purely via CSS media feature */
+.hint-touch-only { display: none; }
+@media (max-width: 639px), ((any-hover: none) and (pointer: coarse)) {
+  .hint-desktop-only { display: none !important; }
+  .hint-touch-only { display: inline !important; }
 }
 
 /* Pure CSS Geometric Dots */
@@ -98,6 +112,11 @@ body {
   flex-shrink: 0;
 }
 
+/* Sticky Header Top Scrim (prevents scrolled rows from peeking above the floating capsule) */
+.header-scroll-scrim {
+  background: linear-gradient(to bottom, var(--bg-canvas) 62%, rgba(0, 0, 0, 0));
+}
+
 /* Floating Glass Header */
 .top-capsule-bar {
   background: var(--bg-glass);
@@ -111,9 +130,9 @@ body {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 33px;
-  padding: 0 11px;
+  padding: 0 10px;
   border-radius: 9999px;
   font-size: 12.5px;
   font-weight: 500;
@@ -121,7 +140,7 @@ body {
   background: transparent;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   user-select: none;
   white-space: nowrap;
 }
@@ -136,7 +155,16 @@ body {
   border-color: var(--ring-pin);
 }
 
-/* Anchored Popover with Safe Hover Bridge */
+@media (max-width: 639px) {
+  .nav-pill {
+    height: 31px;
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+
+/* Anchored Popover (Desktop >= 640px) + Fixed Viewport-Safe Sheet (Mobile < 640px) */
 .popover-panel {
   position: absolute;
   top: calc(100% + 10px);
@@ -166,6 +194,23 @@ body {
   pointer-events: auto;
 }
 
+@media (max-width: 639px) {
+  .popover-panel {
+    position: fixed !important;
+    top: 60px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 82px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .popover-panel::before {
+    display: none;
+  }
+}
+
 /* Root Sheet Card */
 .root-sheet {
   background: var(--bg-sheet);
@@ -189,16 +234,16 @@ body {
   opacity: 1;
   transform: translateX(0);
 }
-@media (hover: none) {
+@media (hover: none), (max-width: 639px) {
   .root-head-actions { opacity: 1; transform: none; }
 }
 
-/* Etymology Hover-Pin Card */
+/* Etymology Hover-Pin Card (Desktop Anchored + Mobile Fixed Safe Card) */
 .etymology-pop {
   position: absolute;
   left: 0;
   top: calc(100% + 8px);
-  width: min(420px, 84vw);
+  width: min(400px, calc(100vw - 32px));
   background: var(--bg-popover);
   border: 1px solid var(--border-strong);
   border-radius: 15px;
@@ -208,7 +253,7 @@ body {
   transform: translateY(-4px);
   pointer-events: none;
   transition: opacity 0.15s ease, transform 0.15s ease;
-  z-index: 35;
+  z-index: 38;
 }
 .etymology-pop::before {
   content: "";
@@ -224,16 +269,39 @@ body {
   pointer-events: auto;
 }
 
-/* Word Row & Seamless Single-Line Morphing Micro-Capsule */
+@media (max-width: 639px) {
+  .etymology-pop {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    max-height: 52dvh;
+    overflow-y: auto;
+    z-index: 48;
+  }
+  .etymology-pop::before {
+    display: none;
+  }
+}
+
+/* Word Row & Opaque Feather-Masked Morphing Micro-Capsule */
 .word-row {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 10px 16px;
+  gap: 10px;
+  padding: 10px 14px;
   border-top: 1px solid var(--border-hair);
   transition: background-color 0.13s ease;
+}
+@media (min-width: 640px) {
+  .word-row {
+    gap: 14px;
+    padding: 10px 16px;
+  }
 }
 .word-row:hover,
 .word-row:focus-within,
@@ -253,7 +321,7 @@ body {
   height: 24px;
   border-radius: 9999px;
   color: var(--text-sec);
-  opacity: 0.36;
+  opacity: 0.4;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -294,34 +362,38 @@ body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  height: 26px;
+  height: 28px;
   flex-shrink: 0;
 }
 .resting-indicator {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11.5px;
   white-space: nowrap;
   transition: opacity 0.12s ease, transform 0.14s ease;
 }
+/* Opaque surface + feathered outer glow prevents any underlying meaning text from bleeding through */
 .morph-track {
   position: absolute;
   right: 0;
-  top: 0;
-  height: 26px;
+  top: 50%;
+  height: 28px;
   padding: 2px;
   border-radius: 9999px;
-  background: var(--track-bg);
+  background: var(--track-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: -14px 0 14px 4px var(--bg-hover), 0 2px 8px rgba(0, 0, 0, 0.08);
   display: inline-flex;
   align-items: center;
   gap: 1px;
   white-space: nowrap;
   width: max-content;
   opacity: 0;
-  transform: translateX(6px) scaleX(0.92);
+  transform: translate(6px, -50%) scaleX(0.92);
   transform-origin: right center;
   pointer-events: none;
+  z-index: 10;
   transition: opacity 0.15s cubic-bezier(0.22, 1, 0.36, 1),
               transform 0.17s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -336,8 +408,22 @@ body {
 .word-row:focus-within .morph-track,
 .word-row[data-row-expanded="true"] .morph-track {
   opacity: 1;
-  transform: translateX(0) scaleX(1);
+  transform: translate(0, -50%) scaleX(1);
   pointer-events: auto;
+}
+
+/* On touch devices without mouse hover, only expand when explicitly tapped (data-row-expanded="true") */
+@media (any-hover: none) and (pointer: coarse) {
+  .word-row:hover:not([data-row-expanded="true"]) .resting-indicator {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+  .word-row:hover:not([data-row-expanded="true"]) .morph-track {
+    opacity: 0;
+    transform: translate(6px, -50%) scaleX(0.92);
+    pointer-events: none;
+  }
 }
 
 .seg-item {
@@ -406,10 +492,10 @@ html.dark .seg-item[data-active="gap"] { color: #fb7185; }
   color: var(--bg-sheet);
 }
 
-/* Bottom Dynamic Island & Upward-Growing Gatekeeper Panel */
+/* Bottom Dynamic Island & Upward-Growing Gatekeeper Panel (Safe-Area + 100dvh Protected) */
 .dynamic-island-wrap {
   position: fixed;
-  bottom: 18px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 45;
@@ -422,11 +508,13 @@ html.dark .seg-item[data-active="gap"] { color: #fb7185; }
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   box-shadow: 0 22px 48px -10px rgba(0, 0, 0, 0.42), 0 4px 12px rgba(0, 0, 0, 0.2);
+  max-height: calc(100dvh - 28px - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
               border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1),
               transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
               box-shadow 0.2s ease;
-  overflow: hidden;
 }
 .dynamic-island[data-pulse="true"] {
   transform: scale(1.03);
@@ -439,7 +527,6 @@ html.dark .seg-item[data-active="gap"] { color: #fb7185; }
   box-shadow: 0 26px 58px -10px rgba(245, 158, 11, 0.35), 0 0 0 1.5px rgba(251, 191, 36, 0.72) !important;
 }
 
-/* Dual-Layer Progress Bar & Answer Micro-Motion */
 .gk-armor-front {
   transition: width 120ms cubic-bezier(0.2, 0.9, 0.3, 1), background-color 180ms ease;
 }

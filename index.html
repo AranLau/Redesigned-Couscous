@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Redesigned-Couscous：四级、六级与托福词根词组背词本" />
   <title>Redesigned-Couscous 重设过的超级古斯米</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -24,24 +24,24 @@
   </script>
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
-<body class="min-h-screen pb-40 selection:bg-slate-900 selection:text-white">
+<body class="min-h-screen selection:bg-slate-900 selection:text-white">
 
   <div id="toast-container" aria-live="polite" class="fixed top-16 right-4 z-50 flex flex-col gap-1.5 pointer-events-none max-w-xs"></div>
 
   <!-- Single-Row Floating Capsule Header -->
-  <header class="sticky top-3 z-40 px-3 sm:px-6">
-    <div class="max-w-4xl mx-auto top-capsule-bar rounded-full px-3 py-1.5 flex items-center justify-between gap-1.5">
+  <header class="sticky top-0 z-40 pt-2.5 pb-1 px-3 sm:px-6 pointer-events-none header-scroll-scrim">
+    <div class="max-w-4xl mx-auto top-capsule-bar rounded-full px-3 py-1.5 flex items-center justify-between gap-1.5 pointer-events-auto">
 
-      <!-- Left: Brand + Deck Capsule + Chapter Capsule -->
-      <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
-        <div class="flex items-center gap-1.5 pl-2 pr-1 shrink-0">
+      <!-- Left: Brand + Deck Capsule + Chapter Capsule (Strict Flex Budget) -->
+      <div class="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
+        <div class="flex items-center gap-1.5 pl-1.5 pr-0.5 shrink-0">
           <span class="geo-dot" style="background:#10b981;"></span>
-          <span data-i18n="header.brand.title" class="font-semibold text-[13.5px] tracking-tight hidden md:inline">Redesigned-Couscous</span>
-          <span id="app-version-badge" data-i18n="app.version" data-i18n-title="header.brand.versionTooltip" class="font-mono-tech text-[10.5px] px-1.5 py-0.5 rounded-md font-medium hidden sm:inline" style="background: var(--bg-subtle); color: var(--text-sec);">V4</span>
+          <span data-i18n="header.brand.title" class="font-semibold text-[13.5px] tracking-tight hidden lg:inline">Redesigned-Couscous</span>
+          <span id="app-version-badge" data-i18n="app.version" data-i18n-title="header.brand.versionTooltip" class="font-mono-tech text-[10.5px] px-1.5 py-0.5 rounded-md font-medium hidden md:inline" style="background: var(--bg-subtle); color: var(--text-sec);">V4</span>
         </div>
 
         <!-- Capsule 1: Deck & Delta -->
-        <div class="relative" id="wrap-pop-deck">
+        <div class="relative shrink-0" id="wrap-pop-deck">
           <button type="button" id="btn-pop-deck" class="nav-pill" aria-expanded="false" data-i18n-aria="header.deck.ariaLabel">
             <span id="lbl-active-deck" class="font-medium">CET-4</span>
             <span id="badge-delta-dot" class="hidden geo-dot" style="background:#3b82f6;width:5px;height:5px;"></span>
@@ -67,12 +67,12 @@
           </div>
         </div>
 
-        <!-- Capsule 2: Chapter Selector (Ch00 + ALL + Ch01..Ch12) -->
-        <div class="relative" id="wrap-pop-chapter">
-          <button type="button" id="btn-pop-chapter" class="nav-pill" aria-expanded="false">
-            <span id="lbl-active-chapter" class="font-medium truncate max-w-[132px] sm:max-w-[220px]">Ch01</span>
-            <span id="lbl-chapter-ratio" class="text-[11px] font-mono-tech opacity-60">0/0</span>
-            <svg id="pin-icon-chapter" class="hidden w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
+        <!-- Capsule 2: Chapter Selector (min-w-0 + internal button overflow-hidden prevents any bleed) -->
+        <div class="relative min-w-0 flex-initial" id="wrap-pop-chapter">
+          <button type="button" id="btn-pop-chapter" class="nav-pill max-w-full min-w-0 overflow-hidden" aria-expanded="false">
+            <span id="lbl-active-chapter" class="font-medium truncate min-w-0">Ch01</span>
+            <span id="lbl-chapter-ratio" class="hidden sm:inline text-[11px] font-mono-tech opacity-60 shrink-0">0/0</span>
+            <svg id="pin-icon-chapter" class="hidden w-3 h-3 opacity-80 shrink-0" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
             <svg class="w-3 h-3 opacity-50 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
           </button>
 
@@ -96,14 +96,15 @@
         <!-- Capsule 3: Telemetry + Filters + Layout + Preferences -->
         <div class="relative" id="wrap-pop-filter">
           <button type="button" id="btn-pop-filter" class="nav-pill" aria-expanded="false">
-            <span class="inline-flex items-center gap-2 text-xs font-mono-tech">
+            <span class="hidden sm:inline-flex items-center gap-2 text-xs font-mono-tech">
               <span class="inline-flex items-center gap-1"><span class="geo-dot geo-dot-safe"></span><span id="hdr-stat-safe">0</span></span>
               <span class="inline-flex items-center gap-1"><span class="geo-dot geo-dot-hazy"></span><span id="hdr-stat-fuzzy">0</span></span>
               <span class="inline-flex items-center gap-1"><span class="geo-dot geo-dot-gap"></span><span id="hdr-stat-blind">0</span></span>
             </span>
-            <span class="text-xs opacity-30">|</span>
+            <span class="hidden sm:inline text-xs opacity-30">|</span>
+            <span id="hdr-mobile-issue-dot" class="sm:hidden hidden geo-dot geo-dot-gap" style="width:5px;height:5px;"></span>
             <span id="lbl-view-summary" data-i18n="header.view.label" class="text-xs">视图</span>
-            <svg id="pin-icon-filter" class="hidden w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
+            <svg id="pin-icon-filter" class="hidden w-3 h-3 opacity-80 shrink-0" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
           </button>
 
           <div id="panel-pop-filter" class="popover-panel right-0 w-[312px] sm:w-[344px] p-4 space-y-3">
@@ -282,8 +283,9 @@
         <div id="filter-summary-line" class="text-xs font-mono-tech" style="color: var(--text-mute);">加载中...</div>
         <h1 id="canvas-scene-heading" class="text-xl sm:text-2xl font-semibold tracking-tight mt-0.5">Ch01</h1>
       </div>
-      <div id="workspace-kbd-hint" data-i18n="workspace.kbdHint" class="text-[11.5px]" style="color: var(--text-mute);">
-        悬停词行按 1/2/3 标状态 · 空格听读音
+      <div class="text-[11.5px]" style="color: var(--text-mute);">
+        <span id="workspace-kbd-hint" data-i18n="workspace.kbdHint" class="hint-desktop-only">悬停词行按 1/2/3 标状态 · 空格听读音</span>
+        <span id="workspace-touch-hint" data-i18n="workspace.touchHint" class="hint-touch-only">点词行标状态 · 点喇叭听读音</span>
       </div>
     </div>
 
@@ -315,40 +317,45 @@
   <div class="dynamic-island-wrap" id="island-wrap">
     <div id="dynamic-island" class="dynamic-island rounded-[26px]" style="width: 264px;">
 
-      <!-- Upward-Growing Gatekeeper Verification Panel (Replaces Full-Screen Dark Modal) -->
+      <!-- Upward-Growing Gatekeeper Verification Panel (320px-1280px Responsive) -->
       <div
         id="gatekeeper-modal"
         role="dialog"
         aria-modal="false"
         aria-labelledby="gk-header-title"
-        class="hidden px-5 pt-4 pb-4 space-y-3"
+        class="hidden px-3.5 sm:px-5 pt-3.5 pb-4 space-y-2.5"
       >
-        <div id="gk-card-shell" class="space-y-3">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="min-w-0">
+        <div id="gk-card-shell" class="space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <h2 id="gk-header-title" data-i18n="gatekeeper.basket.title" class="text-sm font-semibold text-white">词篮抽查</h2>
-                <span id="gk-combo-pill" class="hidden"></span>
+                <h2 id="gk-header-title" data-i18n="gatekeeper.basket.title" class="text-sm font-semibold text-white truncate">词篮抽查</h2>
+                <span id="gk-combo-pill" class="hidden shrink-0"></span>
               </div>
-              <p id="gk-header-sub" class="text-[11px] font-mono-tech text-slate-400 mt-0.5"></p>
+              <p id="gk-header-sub" class="text-[11px] font-mono-tech text-slate-400 mt-0.5 truncate"></p>
             </div>
 
-            <div class="flex items-center gap-1.5 shrink-0">
-              <div class="inline-flex rounded-full p-0.5 bg-white/10 text-[11px]">
-                <button type="button" id="gk-mode-choose_meaning" data-gk-action="mode" data-mode="choose_meaning" aria-pressed="true" data-i18n="gatekeeper.mode.chooseMeaning" class="px-2 py-0.5 rounded-full transition">选义</button>
-                <button type="button" id="gk-mode-choose_word" data-gk-action="mode" data-mode="choose_word" aria-pressed="false" data-i18n="gatekeeper.mode.chooseWord" class="px-2 py-0.5 rounded-full transition">选词</button>
-                <button type="button" id="gk-mode-cloze_spell" data-gk-action="mode" data-mode="cloze_spell" aria-pressed="false" data-i18n="gatekeeper.mode.clozeSpell" class="px-2 py-0.5 rounded-full transition">拼写</button>
-              </div>
-              <button type="button" id="gk-boss-bypass-btn" data-gk-action="bypass" data-i18n="gatekeeper.boss.bypassBtn" class="hidden text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition">直接标 Safe</button>
-              <button type="button" id="gk-sound-btn" data-gk-action="sound" aria-pressed="true" class="text-[11px] px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition" aria-label="开关声音">音</button>
-              <button type="button" data-gk-action="close" data-i18n="gatekeeper.close.label" class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 transition">收起 (Esc)</button>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="gk-sound-btn" data-gk-action="sound" aria-pressed="true" class="text-[11px] px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition whitespace-nowrap" aria-label="开关声音">音: 开</button>
+              <button type="button" data-gk-action="close" data-i18n-title="gatekeeper.close.label" class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 transition whitespace-nowrap">
+                <span>收起</span><span class="hidden sm:inline"> (Esc)</span>
+              </button>
             </div>
           </div>
 
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="inline-flex rounded-full p-0.5 bg-white/10 text-[11px]">
+              <button type="button" id="gk-mode-choose_meaning" data-gk-action="mode" data-mode="choose_meaning" aria-pressed="true" data-i18n="gatekeeper.mode.chooseMeaning" class="px-2.5 py-0.5 rounded-full transition">选义</button>
+              <button type="button" id="gk-mode-choose_word" data-gk-action="mode" data-mode="choose_word" aria-pressed="false" data-i18n="gatekeeper.mode.chooseWord" class="px-2.5 py-0.5 rounded-full transition">选词</button>
+              <button type="button" id="gk-mode-cloze_spell" data-gk-action="mode" data-mode="cloze_spell" aria-pressed="false" data-i18n="gatekeeper.mode.clozeSpell" class="px-2.5 py-0.5 rounded-full transition">拼写</button>
+            </div>
+            <button type="button" id="gk-boss-bypass-btn" data-gk-action="bypass" data-i18n="gatekeeper.boss.bypassBtn" class="hidden text-[11px] px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition whitespace-nowrap">直接标 Safe</button>
+          </div>
+
           <div>
-            <div class="flex items-center justify-between text-[11px] font-mono-tech text-slate-400 mb-1">
+            <div class="flex items-center justify-between gap-2 text-[11px] font-mono-tech text-slate-400 mb-1">
               <span id="gk-armor-label">剩余 0 / 0</span>
-              <span data-i18n="gatekeeper.armor.legend">一次过 Safe · 复测过 Hazy · 未过 Gap</span>
+              <span data-i18n="gatekeeper.armor.legend" class="hidden sm:inline">一次过 Safe · 复测过 Hazy · 未过 Gap</span>
             </div>
             <div class="relative w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
               <div id="gk-armor-trail" style="width:100%" class="gk-armor-trail absolute inset-y-0 left-0 bg-white/40 rounded-full"></div>

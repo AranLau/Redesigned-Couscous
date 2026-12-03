@@ -8,7 +8,7 @@
 const MAHAVIVO_SOURCES = {
   cet4: {
     id: "cet4",
-    title: "📗 Lv.1 四级考纲全集 (CET4_edited.txt)",
+    title: "四级 (CET4_edited.txt)",
     shortBadge: "CET4",
     filename: "CET4_edited.txt",
     urls: [
@@ -18,7 +18,7 @@ const MAHAVIVO_SOURCES = {
   },
   cet6: {
     id: "cet6",
-    title: "📘 Lv.2 六级考纲进阶 (CET6_edited.txt)",
+    title: "六级 (CET6_edited.txt)",
     shortBadge: "CET6",
     filename: "CET6_edited.txt",
     urls: [
@@ -28,7 +28,7 @@ const MAHAVIVO_SOURCES = {
   },
   toefl: {
     id: "toefl",
-    title: "📙 Lv.3 托福考纲全集 (TOEFL.txt)",
+    title: "托福 (TOEFL.txt)",
     shortBadge: "TOEFL",
     filename: "TOEFL.txt",
     urls: [
@@ -38,8 +38,8 @@ const MAHAVIVO_SOURCES = {
   },
   toefl_pure: {
     id: "toefl_pure",
-    title: "🔥 Lv.4 纯托福核心攻关 (TOEFL_delete_CET4+6.txt)",
-    shortBadge: "纯TOEFL",
+    title: "托福独有 (TOEFL_delete_CET4+6.txt)",
+    shortBadge: "TOEFL+",
     filename: "TOEFL_delete_CET4+6.txt",
     urls: [
       "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/TOEFL_delete_CET4%2B6.txt",
@@ -307,12 +307,12 @@ function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
       } else if (tierLookupSets.cet6Set && tierLookupSets.cet6Set.has(wLower)) {
         badge = "CET6+";
       } else if (tierLookupSets.toeflPureSet && tierLookupSets.toeflPureSet.has(wLower)) {
-        badge = "纯TOEFL";
+        badge = "TOEFL+";
       } else if (badge === "TOEFL_PURE") {
-        badge = "纯TOEFL";
+        badge = "TOEFL+";
       }
     } else if (badge === "TOEFL_PURE") {
-      badge = "纯TOEFL";
+      badge = "TOEFL+";
     }
 
     return {
@@ -361,7 +361,7 @@ function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
       treeId: `root_${rId}`,
       sceneId: scId,
       kind: "root_tree",
-      kindBadge: `🧬 词根树 #${String(rId).padStart(3, "0")}`,
+      kindBadge: `词根 #${String(rId).padStart(3, "0")}`,
       title: `${rm.label} = ${rm.zh} (${rm.en})`,
       subtitle: (rm.formulas || []).slice(0, 3).join(" ｜ "),
       hook: rm.toeflHook ? `托福延伸：${rm.toeflHook}` : "",
@@ -386,9 +386,9 @@ function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
         treeId: `stem_${targetScene}_${stemKey}`,
         sceneId: targetScene,
         kind: "stem_tree",
-        kindBadge: "🌿 同源派生族",
-        title: `${headWord.word} 派生词族（共 ${groupWords.length} 词）`,
-        subtitle: `核心词干 ${stemKey}- · 一次打穿词性派生链`,
+        kindBadge: "同词干",
+        title: `${headWord.word} = 词干 ${stemKey}-`,
+        subtitle: "",
         hook: "",
         words: groupWords
       });
@@ -410,9 +410,9 @@ function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
         treeId: `micro_${sc.id}_${clusterNum}`,
         sceneId: sc.id,
         kind: "micro_cluster",
-        kindBadge: `💬 场景微簇 #${clusterNum}`,
-        title: `${sc.id} 原生核心与熟词僻义组 #${clusterNum}`,
-        subtitle: `代表词：${sampleWords}${slice.length > 3 ? " 等" : ""}（不强拆伪词根，聚焦搭配语境）`,
+        kindBadge: `词组 #${clusterNum}`,
+        title: `${sc.id} 词组 #${clusterNum} = ${sampleWords}`,
+        subtitle: "",
         hook: "",
         words: slice
       });

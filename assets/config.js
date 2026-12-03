@@ -72,6 +72,7 @@ var BUILTIN_DEFAULT_COPY = {
   "sop.step2": "2. 点底部词篮复制生词，发给 {chatShorthand} 造句聊天。",
   "sop.step3": "3. 聊熟后点底部「测验」抽查，按 Esc 可随时收起。",
   "workspace.kbdHint": "悬停词行按 1/2/3 标状态 · 空格听读音",
+  "workspace.touchHint": "点词行标状态 · 点喇叭听读音",
   "workspace.loadMore": "加载更多（剩余 {count} 组）",
   "workspace.empty.title": "当前筛选下没有词条",
   "workspace.empty.subtitle": "可切换章节或恢复全部状态。",
