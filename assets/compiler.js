@@ -5,48 +5,78 @@
    3. Stage 2: Folds remaining words into Derivational Stem Trees + Scene Micro-Clusters
    ============================================================================ */
 
-const MAHAVIVO_SOURCES = {
-  cet4: {
-    id: "cet4",
-    title: "四级 (CET4_edited.txt)",
-    shortBadge: "CET4",
-    filename: "CET4_edited.txt",
-    urls: [
-      "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/CET4_edited.txt",
-      "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/CET4_edited.txt"
-    ]
-  },
-  cet6: {
-    id: "cet6",
-    title: "六级 (CET6_edited.txt)",
-    shortBadge: "CET6",
-    filename: "CET6_edited.txt",
-    urls: [
-      "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/CET6_edited.txt",
-      "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/CET6_edited.txt"
-    ]
-  },
-  toefl: {
-    id: "toefl",
-    title: "托福 (TOEFL.txt)",
-    shortBadge: "TOEFL",
-    filename: "TOEFL.txt",
-    urls: [
-      "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/TOEFL.txt",
-      "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/TOEFL.txt"
-    ]
-  },
-  toefl_pure: {
-    id: "toefl_pure",
-    title: "托福独有 (TOEFL_delete_CET4+6.txt)",
-    shortBadge: "TOEFL+",
-    filename: "TOEFL_delete_CET4+6.txt",
-    urls: [
-      "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/TOEFL_delete_CET4%2B6.txt",
-      "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/TOEFL_delete_CET4%2B6.txt"
-    ]
+function buildDeckSourcesMap() {
+  if (typeof getConfiguredDecks === "function") {
+    const map = {};
+    getConfiguredDecks().forEach(d => { map[d.id] = d; });
+    return map;
   }
-};
+  return {
+    cet4: {
+      id: "cet4",
+      title: "四级 (CET4_edited.txt)",
+      shortLabel: "CET-4",
+      shortBadge: "CET4",
+      level: "CET4",
+      bitMask: 1,
+      deltaExclude: [],
+      filename: "CET4_edited.txt",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/CET4_edited.txt",
+        "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/CET4_edited.txt"
+      ]
+    },
+    cet6: {
+      id: "cet6",
+      title: "六级 (CET6_edited.txt)",
+      shortLabel: "CET-6",
+      shortBadge: "CET6",
+      level: "CET6",
+      bitMask: 2,
+      deltaExclude: ["cet4"],
+      filename: "CET6_edited.txt",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/CET6_edited.txt",
+        "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/CET6_edited.txt"
+      ]
+    },
+    toefl: {
+      id: "toefl",
+      title: "托福 (TOEFL.txt)",
+      shortLabel: "TOEFL",
+      shortBadge: "TOEFL",
+      level: "TOEFL",
+      bitMask: 4,
+      deltaExclude: ["cet4", "cet6"],
+      filename: "TOEFL.txt",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/TOEFL.txt",
+        "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/TOEFL.txt"
+      ]
+    },
+    toefl_pure: {
+      id: "toefl_pure",
+      title: "托福独有 (TOEFL_delete_CET4+6.txt)",
+      shortLabel: "TOEFL+",
+      shortBadge: "TOEFL+",
+      level: "TOEFL_PURE",
+      bitMask: 8,
+      deltaExclude: [],
+      filename: "TOEFL_delete_CET4+6.txt",
+      urls: [
+        "https://cdn.jsdelivr.net/gh/mahavivo/english-wordlists@master/TOEFL_delete_CET4%2B6.txt",
+        "https://raw.githubusercontent.com/mahavivo/english-wordlists/master/TOEFL_delete_CET4%2B6.txt"
+      ]
+    }
+  };
+}
+
+const MAHAVIVO_SOURCES = buildDeckSourcesMap();
+
+function getCompilerScenesMeta() {
+  if (typeof getMergedScenesMeta === "function") return getMergedScenesMeta();
+  return window.SCENE_CHAPTERS_META || [];
+}
 
 const KNOWN_LATIN_PREFIXES = [
   "contra", "counter", "circum", "inter", "trans", "super", "under", "multi", "micro",
@@ -265,16 +295,17 @@ function computeEnglishFamilyStem(wordLower) {
  * Scores Chinese definition text against the 11 domain Scene Chapters (falls back to Ch12).
  */
 function inferSceneFromMeaning(meaningText, explicitSceneId) {
-  if (explicitSceneId && /^Ch(0[1-9]|1[0-2])$/.test(explicitSceneId)) {
+  const scenes = getCompilerScenesMeta();
+  const fallbackScene = scenes.length > 0 ? scenes[scenes.length - 1].id : "Ch12";
+  if (explicitSceneId && scenes.some(sc => sc.id === explicitSceneId)) {
     return explicitSceneId;
   }
-  const scenes = window.SCENE_CHAPTERS_META || [];
-  let bestScene = "Ch12";
+  let bestScene = fallbackScene;
   let bestScore = 0;
   const text = String(meaningText || "");
   for (let i = 0; i < scenes.length; i++) {
     const sc = scenes[i];
-    if (sc.id === "Ch12") continue;
+    if (sc.id === fallbackScene && (!sc.zh_keywords || sc.zh_keywords.length === 0)) continue;
     const kws = sc.zh_keywords || [];
     let score = 0;
     for (let k = 0; k < kws.length; k++) {
@@ -291,11 +322,11 @@ function inferSceneFromMeaning(meaningText, explicitSceneId) {
 }
 
 /**
- * Compiles a flat list of words into 12 Scene Chapters x (Intact Root Trees + Stem Family Trees + Micro-Clusters).
+ * Compiles a flat list of words into Scene Chapters x (Intact Root Trees + Stem Family Trees + Micro-Clusters).
  */
 function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
   const morph = createMorphEngine();
-  const scenesMeta = window.SCENE_CHAPTERS_META || [];
+  const scenesMeta = getCompilerScenesMeta();
 
   // Normalize & enrich level tags (CET4 / CET6+ / 纯TOEFL)
   const sortedWords = rawWords.slice().map((item, idx) => {
@@ -356,7 +387,9 @@ function compileWordsToSceneHierarchy(rawWords, tierLookupSets) {
     const rm = morph.rootsById.get(rId);
     const words = rootBuckets.get(rId);
     if (!words || words.length === 0) return;
-    const scId = rm.sceneId || "Ch01";
+    const fallbackScId = scenesMeta.length > 0 ? scenesMeta[0].id : "Ch01";
+    const scId = sceneTreesMap.has(rm.sceneId) ? rm.sceneId : fallbackScId;
+    if (!sceneTreesMap.has(scId)) sceneTreesMap.set(scId, []);
     sceneTreesMap.get(scId).push({
       treeId: `root_${rId}`,
       sceneId: scId,

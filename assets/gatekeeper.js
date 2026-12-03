@@ -1,5 +1,5 @@
 /* ============================================================================
-   Redesigned-Couscous V4 · Gatekeeper, 3-Tier Dictionary Voice & Synth SFX
+   Redesigned-Couscous V4.5 · Byzantine Gatekeeper, 3-Tier Voice & Synth SFX
    ============================================================================ */
 
 const STORAGE_SCAR_KEY       = "cet4_triage_v2_scar_set";
@@ -343,6 +343,14 @@ function shuffleCopy(arr) {
   return copy;
 }
 
+function isOrthographicLookalike(baseLower, candLower) {
+  if (!baseLower || !candLower || baseLower === candLower) return false;
+  if (Math.abs(baseLower.length - candLower.length) > 2) return false;
+  if (baseLower.length >= 3 && candLower.length >= 3 && baseLower.slice(0, 3) === candLower.slice(0, 3)) return true;
+  if (baseLower.length >= 4 && candLower.length >= 4 && baseLower.slice(-3) === candLower.slice(-3)) return true;
+  return false;
+}
+
 function buildSmartQuestion(item, mode) {
   const { wordObj, tree } = item;
   const cleanRoot = String(tree.title || "").split(" = ")[0].trim();
@@ -380,21 +388,45 @@ function buildSmartQuestion(item, mode) {
     }
   };
 
-  if (tree && Array.isArray(tree.words)) tryPool(tree.words);
+  // Tier 1: Same root/stem family siblings (strongest anti-confusion probe)
+  if (tree && Array.isArray(tree.words)) {
+    const siblingLookalikes = tree.words.filter(w => isOrthographicLookalike(wordObj.wordLower, w.wordLower));
+    if (siblingLookalikes.length > 0) tryPool(siblingLookalikes);
+    if (distractors.length < 3) tryPool(tree.words);
+  }
+
+  // Tier 2: Orthographic lookalikes & historical Miss scars in the same scene / deck
   if (distractors.length < 3 && appState.compiled && tree) {
     const sceneTrees = appState.compiled.sceneTreesMap.get(tree.sceneId) || [];
     const sceneWords = [];
-    for (let idx = 0; idx < sceneTrees.length && sceneWords.length < 180; idx++) {
+    for (let idx = 0; idx < sceneTrees.length && sceneWords.length < 240; idx++) {
       sceneWords.push(...sceneTrees[idx].words);
     }
-    tryPool(sceneWords);
+    const hardScenePool = sceneWords.filter(w =>
+      isOrthographicLookalike(wordObj.wordLower, w.wordLower) ||
+      (appState.scarSet && appState.scarSet.has(w.wordLower))
+    );
+    if (hardScenePool.length > 0) tryPool(hardScenePool);
+    if (distractors.length < 3) tryPool(sceneWords);
   }
+
+  // Tier 3: Deck-wide lookalikes & Miss scars, then uniform sample fallback
   if (distractors.length < 3 && appState.compiled) {
     const allW = appState.compiled.sortedWords || [];
-    const sample = [];
-    const step = Math.max(1, Math.floor(allW.length / 120));
-    for (let idx = 0; idx < allW.length; idx += step) sample.push(allW[idx]);
-    tryPool(sample);
+    const globalHard = [];
+    for (let idx = 0; idx < allW.length && globalHard.length < 60; idx++) {
+      const w = allW[idx];
+      if (isOrthographicLookalike(wordObj.wordLower, w.wordLower) || (appState.scarSet && appState.scarSet.has(w.wordLower))) {
+        globalHard.push(w);
+      }
+    }
+    if (globalHard.length > 0) tryPool(globalHard);
+    if (distractors.length < 3) {
+      const sample = [];
+      const step = Math.max(1, Math.floor(allW.length / 120));
+      for (let idx = 0; idx < allW.length; idx += step) sample.push(allW[idx]);
+      tryPool(sample);
+    }
   }
 
   const options = shuffleCopy([wordObj, ...distractors]).map((cand, idx) => ({
@@ -489,7 +521,7 @@ function quickLaunchBasketGatekeeper() {
 function openBasketGatekeeper() {
   if (!appState.compiled) return;
   if (appState.basketWords.length === 0) {
-    showToast(typeof t === "function" ? t("toast.basket.emptyForGatekeeper") : "词篮为空，请先抽词", "error");
+    showToast(typeof t === "function" ? t("toast.basket.emptyForGatekeeper") : "词筐为空，请先抽词", "error");
     return;
   }
   const items = [];
@@ -498,7 +530,7 @@ function openBasketGatekeeper() {
     if (found) items.push(found);
   });
   if (items.length === 0) {
-    showToast("当前词库不包含篮内词条，请重新抽词", "error");
+    showToast("当前词库不包含筐内词条，请重新抽词", "error");
     return;
   }
   playSynthSfx("click");
@@ -510,8 +542,11 @@ function pickTreeBossWords(tree) {
     const hasScar = appState.scarSet && appState.scarSet.has(w.wordLower) ? 0 : 1;
     const st = getWordState(w.wordLower);
     const stPri = st === 3 ? 0 : st === 2 ? 1 : st === 0 ? 2 : 3;
+    const obs = appState.obsLedger && appState.obsLedger[w.wordLower];
+    // Byzantine probe priority: prefer unverified self-reports (v !== 1) over verified words
+    const unverifiedPri = (obs && obs.v === 1) ? 1 : 0;
     const tierPri = w.badge === "TOEFL+" ? 0 : w.badge === "CET6+" ? 1 : 2;
-    return hasScar * 1000 + stPri * 100 + tierPri * 10 - Math.min(9, w.word.length);
+    return hasScar * 2000 + stPri * 200 + unverifiedPri * 50 + tierPri * 10 - Math.min(9, w.word.length);
   };
   const bossCount = typeof getRule === "function" ? getRule("gatekeeper.treeBossCount", 3) : 3;
   const sorted = tree.words.slice().sort((a, b) => rankWord(a) - rankWord(b));
@@ -809,12 +844,24 @@ function applyGatekeeperSettlement() {
       const rec = gkState.records[w.wordLower];
       if (rec && rec.finalTier !== 1) {
         appState.ledger[w.wordLower] = rec.finalTier;
+        if (typeof recordWordObservation === "function") {
+          recordWordObservation(w.wordLower, {
+            missed: rec.finalTier === 3,
+            passed: rec.finalTier === 2,
+            verified: rec.finalTier === 2,
+            resetStreak: rec.finalTier === 3
+          });
+        }
         if (rec.finalTier === 3 && !appState.basketWords.includes(w.wordLower)) {
           appState.basketWords.push(w.wordLower);
         }
         intercepted++;
       } else {
         appState.ledger[w.wordLower] = 1;
+        if (typeof recordWordObservation === "function") {
+          // Directly probed words become verified (v: 1); co-marked siblings stay unverified (v: 0)
+          recordWordObservation(w.wordLower, rec ? { passed: true, verified: true } : { verified: false });
+        }
         appState.basketWords = appState.basketWords.filter(k => k !== w.wordLower);
         safeAdded++;
       }
@@ -836,6 +883,13 @@ function applyGatekeeperSettlement() {
     const wKey = wordObj.wordLower;
     const finalTier = gkState.records[wKey]?.finalTier || 3;
     appState.ledger[wKey] = finalTier;
+    if (typeof recordWordObservation === "function") {
+      if (finalTier === 1 || finalTier === 2) {
+        recordWordObservation(wKey, { passed: true, verified: true });
+      } else {
+        recordWordObservation(wKey, { missed: true, verified: false, resetStreak: true });
+      }
+    }
     if (finalTier === 1) cntSafe++;
     else if (finalTier === 2) cntFuzzy++;
     else {
@@ -911,7 +965,7 @@ function renderGatekeeperModal() {
   if (titleEl) {
     titleEl.textContent = gkState.sessionKind === "tree_boss"
       ? (typeof t === "function" ? t("gatekeeper.boss.title") : "整组抽查")
-      : (typeof t === "function" ? t("gatekeeper.basket.title") : "词篮抽查");
+      : (typeof t === "function" ? t("gatekeeper.basket.title") : "词筐抽查");
   }
   if (subEl) {
     subEl.textContent = gkState.phase === "debrief"

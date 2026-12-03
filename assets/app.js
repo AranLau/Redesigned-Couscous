@@ -1,8 +1,9 @@
 /* ============================================================================
-   Redesigned-Couscous V4 · Application Controller
+   Redesigned-Couscous V4.5 · Application Controller
    ============================================================================ */
 
 const STORAGE_LEDGER_KEY  = "cet4_triage_v2_shared_ledger";
+const STORAGE_OBS_KEY     = "cet4_triage_v4_obs_ledger";
 const STORAGE_BASKET_KEY  = "cet4_triage_v2_daily_basket";
 const STORAGE_DECK_PREF   = "cet4_triage_v2_active_deck";
 const STORAGE_THEME_KEY   = "cet4_triage_v3_theme_mode";
@@ -14,16 +15,41 @@ const IDB_STORE = "raw_files";
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 
+function getAppDecks() {
+  if (typeof getConfiguredDecks === "function") return getConfiguredDecks();
+  return Object.values(MAHAVIVO_SOURCES || {});
+}
+
+function getAppDeckMeta(deckId) {
+  if (typeof getConfiguredDeckById === "function") {
+    const found = getConfiguredDeckById(deckId);
+    if (found) return found;
+  }
+  return (MAHAVIVO_SOURCES && MAHAVIVO_SOURCES[deckId]) || null;
+}
+
+function getAppScenes() {
+  if (typeof getMergedScenesMeta === "function") return getMergedScenesMeta();
+  return window.SCENE_CHAPTERS_META || [];
+}
+
+function getCurrentDayIndex() {
+  return Math.max(0, Math.floor(Date.now() / 86400000) - 20454);
+}
+
 const appState = {
   themeMode: typeof getRule === "function" ? getRule("theme.defaultMode", "system") : "system",
   activeDeckId: typeof getRule === "function" ? getRule("deck.defaultId", "cet4") : "cet4",
   deltaOnly: false,
   sourceMode: "seed",
   rawDecks: { cet4: [], cet6: [], toefl: [], toefl_pure: [] },
+  deckWordSets: {},
   tierLookupSets: { cet4Set: new Set(), cet6Set: new Set(), toeflPureSet: new Set() },
   compiled: null,
   ledger: {},
+  obsLedger: {},           // Silent observation ledger: { [wordLower]: { d, s, m, v } }
   basketWords: [],
+  activeChaosId: null,     // Currently rolled background scenario id from config.js chaosDeck
   basketDrawerOpen: false, // Pinned state of Dynamic Island tray
   islandHovered: false,
   islandPulse: false,
@@ -46,6 +72,24 @@ const appState = {
   hoveredWordRaw: null,
   expandedTouchWord: null
 };
+
+function recordWordObservation(wordLower, opts = {}) {
+  if (!wordLower) return;
+  const prev = (appState.obsLedger && appState.obsLedger[wordLower]) || { d: 0, s: 0, m: 0, v: 0 };
+  const today = typeof opts.dayIndex === "number" ? opts.dayIndex : getCurrentDayIndex();
+  let streak = prev.s || 0;
+  let misses = prev.m || 0;
+  let verified = prev.v ? 1 : 0;
+
+  if (opts.passed === true) streak += 1;
+  else if (opts.missed === true || opts.resetStreak === true) streak = 0;
+
+  if (opts.missed === true) misses += 1;
+  if (opts.verified === true) verified = 1;
+  else if (opts.verified === false) verified = 0;
+
+  appState.obsLedger[wordLower] = { d: today, s: streak, m: misses, v: verified };
+}
 
 function appSpeakerSvg() {
   return `<svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5L5.8 7.5H3.2v5h2.6l3.7 3V4.5z"/><path d="M13.2 7.2a4.2 4.2 0 010 5.6"/><path d="M15.6 5a7.3 7.3 0 010 10"/></svg>`;
@@ -83,6 +127,16 @@ function loadSharedLedger() {
   } catch (_) {}
 
   appState.ledger = map;
+  appState.obsLedger = {};
+  try {
+    const rawObs = localStorage.getItem(STORAGE_OBS_KEY);
+    if (rawObs) {
+      const parsedObs = JSON.parse(rawObs);
+      if (parsedObs && typeof parsedObs === "object" && !Array.isArray(parsedObs)) {
+        appState.obsLedger = parsedObs;
+      }
+    }
+  } catch (_) {}
   if (typeof loadGatekeeperPrefs === "function") loadGatekeeperPrefs();
 
   try {
@@ -91,10 +145,12 @@ function loadSharedLedger() {
       const arr = JSON.parse(savedBasket);
       if (Array.isArray(arr)) appState.basketWords = arr;
     }
-    const defaultDeck = typeof getRule === "function" ? getRule("deck.defaultId", "cet4") : "cet4";
+    const decks = getAppDecks();
+    const defaultDeck = typeof getRule === "function" ? getRule("deck.defaultId", decks[0]?.id || "cet4") : (decks[0]?.id || "cet4");
     const savedDeck = localStorage.getItem(STORAGE_DECK_PREF);
-    if (savedDeck && MAHAVIVO_SOURCES[savedDeck]) appState.activeDeckId = savedDeck;
-    else if (MAHAVIVO_SOURCES[defaultDeck]) appState.activeDeckId = defaultDeck;
+    if (savedDeck && getAppDeckMeta(savedDeck)) appState.activeDeckId = savedDeck;
+    else if (getAppDeckMeta(defaultDeck)) appState.activeDeckId = defaultDeck;
+    else if (decks[0]) appState.activeDeckId = decks[0].id;
 
     const defaultTheme = typeof getRule === "function" ? getRule("theme.defaultMode", "system") : "system";
     const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
@@ -109,6 +165,7 @@ function loadSharedLedger() {
 function saveSharedLedger() {
   try {
     localStorage.setItem(STORAGE_LEDGER_KEY, JSON.stringify(appState.ledger));
+    localStorage.setItem(STORAGE_OBS_KEY, JSON.stringify(appState.obsLedger || {}));
     localStorage.setItem(STORAGE_BASKET_KEY, JSON.stringify(appState.basketWords));
     localStorage.setItem(STORAGE_DECK_PREF, appState.activeDeckId);
     localStorage.setItem(STORAGE_COLUMNS_KEY, String(appState.columns));
@@ -166,9 +223,20 @@ async function idbSetText(key, val) {
 }
 
 function rebuildTierLookupSets() {
-  appState.tierLookupSets.cet4Set = new Set((appState.rawDecks.cet4 || []).map(x => x.wordLower || x.word.toLowerCase()));
-  appState.tierLookupSets.cet6Set = new Set((appState.rawDecks.cet6 || []).map(x => x.wordLower || x.word.toLowerCase()));
-  appState.tierLookupSets.toeflPureSet = new Set((appState.rawDecks.toefl_pure || []).map(x => x.wordLower || x.word.toLowerCase()));
+  const sets = {};
+  const decks = getAppDecks();
+  decks.forEach(d => {
+    sets[d.id] = new Set((appState.rawDecks[d.id] || []).map(x => (x.wordLower || x.word || "").toLowerCase().trim()));
+  });
+  Object.keys(appState.rawDecks || {}).forEach(id => {
+    if (!sets[id]) {
+      sets[id] = new Set((appState.rawDecks[id] || []).map(x => (x.wordLower || x.word || "").toLowerCase().trim()));
+    }
+  });
+  appState.deckWordSets = sets;
+  appState.tierLookupSets.cet4Set = sets.cet4 || new Set();
+  appState.tierLookupSets.cet6Set = sets.cet6 || new Set();
+  appState.tierLookupSets.toeflPureSet = sets.toefl_pure || new Set();
 }
 
 function normalizeAndSortDeckWords(rawWords) {
@@ -184,16 +252,20 @@ function getCanonicalDeckSortedWords(deckId) {
 
 function getDeltaDeckRawWords(deckId) {
   const base = appState.rawDecks[deckId] || [];
-  if (deckId === "cet6") {
-    return base.filter(w => !appState.tierLookupSets.cet4Set.has((w.wordLower || w.word || "").toLowerCase().trim()));
-  }
-  if (deckId === "toefl") {
-    return base.filter(w => {
-      const k = (w.wordLower || w.word || "").toLowerCase().trim();
-      return !appState.tierLookupSets.cet4Set.has(k) && !appState.tierLookupSets.cet6Set.has(k);
-    });
-  }
-  return base;
+  const meta = getAppDeckMeta(deckId);
+  const excludes = (meta && Array.isArray(meta.deltaExclude)) ? meta.deltaExclude : [];
+  if (excludes.length === 0) return base;
+  const excludeSets = excludes.map(exId => {
+    if (appState.deckWordSets && appState.deckWordSets[exId]) return appState.deckWordSets[exId];
+    return new Set((appState.rawDecks[exId] || []).map(x => (x.wordLower || x.word || "").toLowerCase().trim()));
+  });
+  return base.filter(w => {
+    const k = (w.wordLower || w.word || "").toLowerCase().trim();
+    for (let i = 0; i < excludeSets.length; i++) {
+      if (excludeSets[i].has(k)) return false;
+    }
+    return true;
+  });
 }
 
 function getEffectiveDeckWords(deckId) {
@@ -210,7 +282,9 @@ function recompileActiveDeck() {
 
 function initSeedDecks() {
   if (Array.isArray(window.PREBAKED_MASTER_WORDS) && window.PREBAKED_MASTER_WORDS.length > 0) {
-    const c4 = [], c6 = [], tf = [], tp = [];
+    const decks = getAppDecks();
+    const buckets = {};
+    decks.forEach(d => { buckets[d.id] = []; });
     const arr = window.PREBAKED_MASTER_WORDS;
     for (let i = 0; i < arr.length; i++) {
       const row = arr[i];
@@ -219,15 +293,14 @@ function initSeedDecks() {
       const phon = row[1] || "";
       const mean = row[2] || "";
       const mask = row[3] || 1;
-      if (mask & 1) c4.push({ word: w, wordLower: wLower, phonetic: phon, meaning: mean, level: "CET4" });
-      if (mask & 2) c6.push({ word: w, wordLower: wLower, phonetic: phon, meaning: mean, level: "CET6" });
-      if (mask & 4) tf.push({ word: w, wordLower: wLower, phonetic: phon, meaning: mean, level: "TOEFL" });
-      if (mask & 8) tp.push({ word: w, wordLower: wLower, phonetic: phon, meaning: mean, level: "TOEFL_PURE" });
+      for (let dIdx = 0; dIdx < decks.length; dIdx++) {
+        const d = decks[dIdx];
+        if (mask & d.bitMask) {
+          buckets[d.id].push({ word: w, wordLower: wLower, phonetic: phon, meaning: mean, level: d.level });
+        }
+      }
     }
-    appState.rawDecks.cet4 = c4;
-    appState.rawDecks.cet6 = c6;
-    appState.rawDecks.toefl = tf;
-    appState.rawDecks.toefl_pure = tp;
+    decks.forEach(d => { appState.rawDecks[d.id] = buckets[d.id]; });
     appState.sourceMode = "mahavivo_live";
     rebuildTierLookupSets();
     recompileActiveDeck();
@@ -246,7 +319,7 @@ async function fetchWithTimeout(url, timeoutMs) {
 }
 
 async function fetchSingleMahavivoFile(deckKey, forceNetwork = false) {
-  const meta = MAHAVIVO_SOURCES[deckKey];
+  const meta = getAppDeckMeta(deckKey);
   if (!meta) return null;
 
   if (!forceNetwork) {
@@ -254,9 +327,10 @@ async function fetchSingleMahavivoFile(deckKey, forceNetwork = false) {
     if (cached && cached.length > 1000) return cached;
   }
 
-  for (let i = 0; i < meta.urls.length; i++) {
+  const urls = Array.isArray(meta.urls) ? meta.urls : [];
+  for (let i = 0; i < urls.length; i++) {
     try {
-      const res = await fetchWithTimeout(meta.urls[i], FETCH_TIMEOUT_MS);
+      const res = await fetchWithTimeout(urls[i], FETCH_TIMEOUT_MS);
       if (res.ok) {
         const buf = await res.arrayBuffer();
         const text = decodeSmartArrayBuffer(buf);
@@ -274,17 +348,16 @@ async function syncAllMahavivoWordlists(forceNetwork = false) {
   appState.sourceMode = "loading";
   renderSourceBadge();
 
-  const levelMap = { cet4: "CET4", cet6: "CET6", toefl: "TOEFL", toefl_pure: "TOEFL_PURE" };
+  const decks = getAppDecks();
   let loadedAny = false;
-  const keys = ["cet4", "cet6", "toefl", "toefl_pure"];
-  const results = await Promise.all(keys.map(k => fetchSingleMahavivoFile(k, forceNetwork)));
+  const results = await Promise.all(decks.map(d => fetchSingleMahavivoFile(d.id, forceNetwork)));
 
   results.forEach((txt, idx) => {
-    const k = keys[idx];
+    const deck = decks[idx];
     if (txt) {
-      const parsed = parseMahavivoText(txt, levelMap[k]);
+      const parsed = parseMahavivoText(txt, deck.level);
       if (parsed.length > 50) {
-        appState.rawDecks[k] = parsed;
+        appState.rawDecks[deck.id] = parsed;
         loadedAny = true;
       }
     }
@@ -411,6 +484,11 @@ function setSingleWordState(wordLower, newState, fromFocus = false) {
     delete appState.ledger[wordLower];
   } else {
     appState.ledger[wordLower] = next;
+    // Manual triage is a self-report (v: 0) until verified by Gatekeeper / Tree Boss
+    recordWordObservation(wordLower, {
+      verified: false,
+      resetStreak: next !== 1
+    });
   }
 
   // Approved rule: Gap auto-adds to basket; Safe removes from basket
@@ -442,6 +520,7 @@ function forceMarkWholeTreeSafe(treeId) {
   const treeKeys = new Set();
   tree.words.forEach(w => {
     appState.ledger[w.wordLower] = 1;
+    recordWordObservation(w.wordLower, { verified: false });
     treeKeys.add(w.wordLower);
   });
   appState.basketWords = appState.basketWords.filter(k => !treeKeys.has(k));
@@ -465,7 +544,10 @@ function toggleWholeTreeSafe(treeId) {
   tree.words.forEach(w => {
     treeKeys.add(w.wordLower);
     if (allAlreadySafe) delete appState.ledger[w.wordLower];
-    else appState.ledger[w.wordLower] = 1;
+    else {
+      appState.ledger[w.wordLower] = 1;
+      recordWordObservation(w.wordLower, { verified: false });
+    }
   });
   if (!allAlreadySafe) {
     appState.basketWords = appState.basketWords.filter(k => !treeKeys.has(k));
@@ -477,13 +559,33 @@ function toggleWholeTreeSafe(treeId) {
   renderAll();
 }
 
+function computeSilentGravity(wordLower, state, todayIdx) {
+  const obs = (appState.obsLedger && appState.obsLedger[wordLower]) || null;
+  const ageDays = obs ? Math.max(0, todayIdx - (obs.d || 0)) : 3;
+  const missCount = obs ? (obs.m || 0) : 0;
+  const hasScar = appState.scarSet && appState.scarSet.has(wordLower) ? 1 : 0;
+
+  // Same-day verified Hazy words rest in cooldown to prevent nagging repetition
+  if (state === 2 && obs && obs.v === 1 && obs.d === todayIdx) return -1;
+
+  if (state === 3) {
+    return 100 + Math.min(30, ageDays) * 2 + missCount * 4 + hasScar * 20;
+  }
+  if (state === 2) {
+    return 60 + Math.min(30, ageDays) * 2.5 + missCount * 3 + hasScar * 20;
+  }
+  return 0;
+}
+
 function drawSmartDailyBasket() {
   if (!appState.compiled) return;
   const TARGET_MIN = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
   const rawMax = typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15;
   const TARGET_MAX = Math.max(TARGET_MIN, rawMax);
 
-  const scopeScene = appState.activeSceneId === "Ch00" ? "Ch01" : appState.activeSceneId;
+  const scenes = getAppScenes();
+  const fallbackScope = scenes.length > 0 ? scenes[0].id : "Ch01";
+  const scopeScene = appState.activeSceneId === "Ch00" ? fallbackScope : appState.activeSceneId;
   const scopeTrees = scopeScene === "ALL"
     ? appState.compiled.allTrees
     : (appState.compiled.sceneTreesMap.get(scopeScene) || []);
@@ -491,19 +593,42 @@ function drawSmartDailyBasket() {
   const chosen = appState.basketWords.slice();
   const chosenSet = new Set(chosen);
   let addedNow = 0;
+  const todayIdx = getCurrentDayIndex();
 
-  for (let pass = 0; pass < 3; pass++) {
-    const poolTrees = pass === 1 ? appState.compiled.allTrees : scopeTrees;
+  // Pass 0 & 1: Silent decay gravity picks overdue Gap/Hazy/Miss words (current scene first, then deck-wide)
+  const reviewPools = [scopeTrees, appState.compiled.allTrees];
+  for (let p = 0; p < reviewPools.length && addedNow < TARGET_MIN; p++) {
+    const candidates = [];
+    const poolTrees = reviewPools[p];
+    for (let tIdx = 0; tIdx < poolTrees.length; tIdx++) {
+      const words = poolTrees[tIdx].words;
+      for (let wIdx = 0; wIdx < words.length; wIdx++) {
+        const w = words[wIdx];
+        if (chosenSet.has(w.wordLower)) continue;
+        const st = getWordState(w.wordLower);
+        if (st !== 3 && st !== 2) continue;
+        const score = computeSilentGravity(w.wordLower, st, todayIdx);
+        if (score < 0) continue;
+        candidates.push({ wordLower: w.wordLower, score, order: tIdx * 1000 + wIdx });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score || a.order - b.order);
+    for (let i = 0; i < candidates.length && addedNow < TARGET_MIN; i++) {
+      if (chosenSet.has(candidates[i].wordLower)) continue;
+      chosen.push(candidates[i].wordLower);
+      chosenSet.add(candidates[i].wordLower);
+      addedNow++;
+    }
+  }
+
+  // Pass 2: Top up from unseen words in root-tree clusters (current scene first, then deck-wide)
+  const unseenPools = [scopeTrees, appState.compiled.allTrees];
+  for (let p = 0; p < unseenPools.length && addedNow < TARGET_MIN; p++) {
+    const poolTrees = unseenPools[p];
     for (let tIdx = 0; tIdx < poolTrees.length; tIdx++) {
       if (addedNow >= TARGET_MIN) break;
-      const tree = poolTrees[tIdx];
-      const matches = tree.words.filter(w => {
-        if (chosenSet.has(w.wordLower)) return false;
-        const st = getWordState(w.wordLower);
-        return pass < 2 ? (st === 3 || st === 2) : (st === 0);
-      });
+      const matches = poolTrees[tIdx].words.filter(w => !chosenSet.has(w.wordLower) && getWordState(w.wordLower) === 0);
       if (matches.length === 0) continue;
-
       for (let m = 0; m < matches.length; m++) {
         if (addedNow >= TARGET_MAX) break;
         chosen.push(matches[m].wordLower);
@@ -511,7 +636,6 @@ function drawSmartDailyBasket() {
         addedNow++;
       }
     }
-    if (addedNow >= TARGET_MIN) break;
   }
 
   if (addedNow === 0) {
@@ -520,9 +644,10 @@ function drawSmartDailyBasket() {
   }
 
   appState.basketWords = chosen;
+  if (!appState.activeChaosId) getActiveChaosScenario();
   pulseDynamicIsland();
   saveSharedLedger();
-  showToast(`已抽 ${addedNow} 词进词篮`);
+  showToast(`已抽 ${addedNow} 词进词筐`);
   renderAll();
 }
 
@@ -531,6 +656,7 @@ function completeDailyBasketBatch() {
   const count = appState.basketWords.length;
   appState.basketWords.forEach(wLower => {
     appState.ledger[wLower] = 1;
+    recordWordObservation(wLower, { verified: false });
   });
   appState.basketWords = [];
   appState.basketDrawerOpen = false;
@@ -566,7 +692,7 @@ function computeTelemetry() {
   const words = appState.compiled ? appState.compiled.sortedWords : [];
   const totals = { total: words.length, unchecked: 0, safe: 0, fuzzy: 0, blind: 0, verified: 0 };
   const byScene = {};
-  (window.SCENE_CHAPTERS_META || []).forEach(sc => {
+  getAppScenes().forEach(sc => {
     byScene[sc.id] = { total: 0, unchecked: 0, safe: 0, fuzzy: 0, blind: 0, verified: 0 };
   });
 
@@ -634,8 +760,34 @@ function syncFocusCursor() {
   }
 }
 
+function getActiveChaosScenario() {
+  const scenarios = typeof getChaosScenarios === "function" ? getChaosScenarios() : [{ id: "ceo", label: "霸总火葬场", vibe: "高张力中英混写爽剧", hook: "直接开演" }];
+  if (!scenarios || scenarios.length === 0) return { id: "default", label: "随机剧本", vibe: "自由发挥", hook: "自然嵌入全部词" };
+  let cur = scenarios.find(sc => sc.id === appState.activeChaosId);
+  if (!cur) {
+    cur = scenarios[Math.floor(Math.random() * scenarios.length)];
+    appState.activeChaosId = cur.id;
+  }
+  return cur;
+}
+
+function rerollChaosScenario(silent = false) {
+  const scenarios = typeof getChaosScenarios === "function" ? getChaosScenarios() : [];
+  if (scenarios.length === 0) return null;
+  const pool = scenarios.length > 1
+    ? scenarios.filter(sc => sc.id !== appState.activeChaosId)
+    : scenarios;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  appState.activeChaosId = picked.id;
+  if (!silent) {
+    if (typeof playSynthSfx === "function") playSynthSfx("click");
+    showToast(`背景卡：🎲 ${picked.label}`);
+  }
+  syncDynamicIslandLayout();
+  return picked;
+}
+
 function buildBasketChatPrompt() {
-  const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
   if (!appState.compiled || appState.basketWords.length === 0) return "";
 
   const basketSet = new Set(appState.basketWords);
@@ -645,10 +797,10 @@ function buildBasketChatPrompt() {
     if (hits.length > 0) grouped.push({ tree, hits });
   });
 
-  const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
+  const activeSceneMeta = getAppScenes().find(s => s.id === appState.activeSceneId);
   const sceneTheme = activeSceneMeta
     ? `${activeSceneMeta.title}（${activeSceneMeta.chat_context}）`
-    : "日常与工作综合语境";
+    : "跨场景综合语境";
 
   const treeLines = grouped.map(({ tree, hits }) => {
     const wList = hits.map(h => {
@@ -659,23 +811,28 @@ function buildBasketChatPrompt() {
     return `### ${tree.title}\n${wList}`;
   }).join("\n\n");
 
-  return [
-    `# ${chatTag} 生词单（${appState.basketWords.length} 词 · ${MAHAVIVO_SOURCES[appState.activeDeckId].shortBadge}）`,
-    `话题参考：${sceneTheme}`,
-    ``,
-    treeLines,
-    ``,
-    `请分两步带我过一遍这组词（不用出选择题）：`,
-    `1. 简单讲一下词根前后缀怎么串起这几个词；若是短词组，点出常见搭配或易混义。`,
-    `2. 用上面的话题和我中英混聊，每轮自然用上 4-5 个词（我回 ${chatTag} 就继续下一组）。`
-  ].join("\n");
+  const scenario = getActiveChaosScenario();
+  const deckMeta = getAppDeckMeta(appState.activeDeckId);
+  const deckBadge = deckMeta ? deckMeta.shortBadge : appState.activeDeckId.toUpperCase();
+
+  if (typeof renderChaosPrompt === "function") {
+    return renderChaosPrompt(scenario, {
+      sceneTheme,
+      deckBadge,
+      wordCount: appState.basketWords.length,
+      wordLines: treeLines
+    });
+  }
+
+  return `# 词筐剧本 · ${scenario.label}（${appState.basketWords.length} 词 · ${deckBadge}）\n${sceneTheme}\n\n${treeLines}`;
 }
 
 function buildFullDiagnosticMarkdown(telemetry, saveKey) {
   const { totals, byScene } = telemetry;
-  const deckMeta = MAHAVIVO_SOURCES[appState.activeDeckId];
+  const deckMeta = getAppDeckMeta(appState.activeDeckId);
+  const deckBadge = deckMeta ? deckMeta.shortBadge : appState.activeDeckId.toUpperCase();
 
-  const sceneLines = (window.SCENE_CHAPTERS_META || []).map(sc => {
+  const sceneLines = getAppScenes().map(sc => {
     const st = byScene[sc.id] || { verified: 0, total: 0, safe: 0, fuzzy: 0, blind: 0 };
     return `- **${sc.title}**：已看 ${st.verified}/${st.total}（Safe ${st.safe} · Hazy ${st.fuzzy} · Gap ${st.blind}）`;
   }).join("\n");
@@ -696,7 +853,7 @@ function buildFullDiagnosticMarkdown(telemetry, saveKey) {
 
   return [
     `# Redesigned-Couscous 词单记录`,
-    `- 词库：${deckMeta.shortBadge}${appState.deltaOnly ? "（仅新增词）" : ""}`,
+    `- 词库：${deckBadge}${appState.deltaOnly ? "（仅新增词）" : ""}`,
     `- 进度：已看 ${totals.verified} / ${totals.total}（Safe ${totals.safe} · Hazy ${totals.fuzzy} · Gap ${totals.blind}）`,
     `- 存档码：\`${saveKey}\``,
     ``,
@@ -973,18 +1130,18 @@ function syncDynamicIslandLayout() {
     island.style.width = "248px";
     tray.classList.add("hidden");
     if (dot) dot.style.background = "#64748b";
-    if (countBadge) countBadge.textContent = typeof t === "function" ? t("basket.bar.empty") : "词篮 0";
+    if (countBadge) countBadge.textContent = typeof t === "function" ? t("basket.bar.empty") : "词筐 0";
     if (preview) { preview.textContent = ""; preview.classList.add("hidden"); }
     if (btnDraw) btnDraw.textContent = typeof t === "function" ? t("basket.draw.emptyBtn", { gateMin: gMin }) : `抽 ${gMin} 词`;
     if (btnVerify) btnVerify.classList.add("hidden");
     return;
   }
 
-  island.style.width = showTray ? "min(500px, calc(100vw - 20px))" : "min(396px, calc(100vw - 20px))";
+  island.style.width = showTray ? "min(524px, calc(100vw - 20px))" : "min(396px, calc(100vw - 20px))";
   tray.classList.toggle("hidden", !showTray);
 
   if (dot) dot.style.background = "#10b981";
-  if (countBadge) countBadge.textContent = typeof t === "function" ? t("basket.bar.count", { count }) : `词篮 ${count}`;
+  if (countBadge) countBadge.textContent = typeof t === "function" ? t("basket.bar.count", { count }) : `词筐 ${count}`;
   if (preview) {
     const sample = appState.basketWords.slice(0, 2).join(", ");
     preview.textContent = count > 2 ? `(${sample}…)` : `(${sample})`;
@@ -996,6 +1153,12 @@ function syncDynamicIslandLayout() {
     pinBtn.textContent = appState.basketDrawerOpen
       ? (typeof t === "function" ? t("popover.pinned") : "已固定")
       : (typeof t === "function" ? t("popover.pin") : "固定");
+  }
+
+  const chaosLbl = document.getElementById("lbl-chaos-scenario");
+  if (chaosLbl) {
+    const sc = getActiveChaosScenario();
+    chaosLbl.textContent = sc.label;
   }
 
   if (showTray) {
@@ -1035,29 +1198,26 @@ function renderSourceBadge() {
 function renderHeaderAndScenes(telemetry) {
   const { totals, byScene } = telemetry;
 
-  const deckLabels = {
-    cet4: typeof t === "function" ? t("header.deck.cet4") : "四级 (4,531)",
-    cet6: typeof t === "function" ? t("header.deck.cet6") : "六级 (2,219)",
-    toefl: typeof t === "function" ? t("header.deck.toefl") : "托福 (4,510)",
-    toefl_pure: typeof t === "function" ? t("header.deck.toeflPure") : "托福独有 (1,520)"
-  };
-  const shortMap = { cet4: "CET-4", cet6: "CET-6", toefl: "TOEFL", toefl_pure: "TOEFL+" };
+  const decks = getAppDecks();
+  const activeMeta = getAppDeckMeta(appState.activeDeckId) || decks[0];
   const lblDeck = document.getElementById("lbl-active-deck");
-  if (lblDeck) lblDeck.textContent = shortMap[appState.activeDeckId] || "CET-4";
+  if (lblDeck && activeMeta) lblDeck.textContent = activeMeta.shortLabel || activeMeta.shortBadge || activeMeta.id;
 
   const deltaDot = document.getElementById("badge-delta-dot");
   if (deltaDot) deltaDot.classList.toggle("hidden", !appState.deltaOnly);
 
   const deckListEl = document.getElementById("deck-options-list");
   if (deckListEl) {
-    deckListEl.innerHTML = ["cet4", "cet6", "toefl", "toefl_pure"].map(dId => {
-      const isCur = dId === appState.activeDeckId;
+    deckListEl.innerHTML = decks.map(d => {
+      const isCur = d.id === appState.activeDeckId;
+      const label = (d.copyKey && typeof t === "function") ? t(d.copyKey) : d.label;
+      const shortLbl = d.shortLabel || d.shortBadge || d.id;
       return `
-        <button type="button" data-action="select-deck" data-deck-id="${escapeHtml(dId)}"
+        <button type="button" data-action="select-deck" data-deck-id="${escapeHtml(d.id)}"
           class="w-full text-left px-3 py-2 rounded-xl flex items-center justify-between text-xs font-medium transition border"
           style="background: ${isCur ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${isCur ? 'var(--ring-pin)' : 'transparent'};">
-          <span>${escapeHtml(deckLabels[dId])}</span>
-          <span class="font-mono-tech text-[11px]" style="color: var(--text-mute);">${escapeHtml(shortMap[dId])}</span>
+          <span>${escapeHtml(label)}</span>
+          <span class="font-mono-tech text-[11px]" style="color: var(--text-mute);">${escapeHtml(shortLbl)}</span>
         </button>
       `;
     }).join("");
@@ -1067,12 +1227,13 @@ function renderHeaderAndScenes(telemetry) {
   const deltaBtn = document.getElementById("btn-delta-toggle");
   const deltaTitle = document.getElementById("lbl-delta-title");
   if (deltaRow && deltaBtn) {
-    if (appState.activeDeckId === "cet6" || appState.activeDeckId === "toefl") {
+    const hasDelta = Boolean(activeMeta && Array.isArray(activeMeta.deltaExclude) && activeMeta.deltaExclude.length > 0);
+    if (hasDelta) {
       deltaRow.classList.remove("hidden");
       if (deltaTitle) {
-        deltaTitle.textContent = appState.activeDeckId === "cet6"
-          ? (typeof t === "function" ? t("header.delta.cet6") : "只看六级新增词")
-          : (typeof t === "function" ? t("header.delta.toefl") : "只看托福新增词");
+        deltaTitle.textContent = (activeMeta.deltaLabelKey && typeof t === "function")
+          ? t(activeMeta.deltaLabelKey)
+          : (activeMeta.deltaLabel || "只看新增词");
       }
       deltaBtn.setAttribute("aria-pressed", appState.deltaOnly ? "true" : "false");
       deltaBtn.setAttribute("data-selected", appState.deltaOnly ? "true" : "false");
@@ -1111,7 +1272,7 @@ function renderHeaderAndScenes(telemetry) {
   setTxt("count-issues-pill", totals.fuzzy + totals.blind);
 
   // Chapter Capsule Label & Grid
-  const scenes = window.SCENE_CHAPTERS_META || [];
+  const scenes = getAppScenes();
   const lblCh = document.getElementById("lbl-active-chapter");
   const lblRatio = document.getElementById("lbl-chapter-ratio");
 
@@ -1349,7 +1510,7 @@ function renderTreeCardsView(filteredTrees) {
               <div class="flex items-baseline gap-1.5 flex-wrap min-w-0 shrink-0 max-w-full">
                 <span class="inline-flex items-center gap-1.5 max-w-full">
                   <span data-word-title class="font-semibold text-[15px] tracking-tight break-all sm:break-normal" style="${st === 1 ? "opacity:0.56;" : ""}">${escapeHtml(w.word)}</span>
-                  <span data-basket-cue class="geo-dot-basket ${inBasket ? "" : "hidden"}" title="已在词篮中"></span>
+                  <span data-basket-cue class="geo-dot-basket ${inBasket ? "" : "hidden"}" title="已在词筐中"></span>
                 </span>
                 ${w.phonetic ? `<span class="text-xs font-mono-tech truncate max-w-[180px]" style="color: var(--text-mute);">${escapeHtml(w.phonetic)}</span>` : ""}
                 ${w.badge && w.badge !== "CET4" ? `<span class="text-[10px] font-mono-tech px-1.5 py-0.2 rounded shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">${escapeHtml(w.badge)}</span>` : ""}
@@ -1490,7 +1651,7 @@ function renderFocusCardView() {
       <div data-action="focus-reveal" class="cursor-pointer py-6 space-y-2 select-none">
         <div class="flex items-center gap-2.5">
           <h2 class="text-3xl font-bold tracking-tight">${escapeHtml(wordObj.word)}</h2>
-          ${inBasket ? `<span class="geo-dot-basket" title="已在词篮中"></span>` : ""}
+          ${inBasket ? `<span class="geo-dot-basket" title="已在词筐中"></span>` : ""}
           <button type="button" class="speaker-btn !opacity-90" data-action="speak-word" data-word="${escapeHtml(wordObj.word)}" aria-label="朗读 ${escapeHtml(wordObj.word)}">
             ${appSpeakerSvg()}
           </button>
@@ -1595,7 +1756,8 @@ function renderAll() {
   if (ch00Box) ch00Box.classList.add("hidden");
 
   const filteredTrees = getFilteredTrees();
-  const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
+  const scenes = getAppScenes();
+  const activeSceneMeta = scenes.find(s => s.id === appState.activeSceneId);
   const wordCountInFiltered = filteredTrees.reduce((acc, tr) => acc + tr.words.length, 0);
 
   if (activeSceneMeta) {
@@ -1604,7 +1766,7 @@ function renderAll() {
     if (summaryEl) summaryEl.textContent = `${activeSceneMeta.code} · ${filteredTrees.length} 组 · ${wordCountInFiltered} 词`;
   } else {
     if (headingEl) headingEl.textContent = typeof t === "function" ? t("header.chapter.allTitle") : "全部章节";
-    if (summaryEl) summaryEl.textContent = `12 章合计 · ${filteredTrees.length} 组 · ${wordCountInFiltered} 词`;
+    if (summaryEl) summaryEl.textContent = `${scenes.length} 章合计 · ${filteredTrees.length} 组 · ${wordCountInFiltered} 词`;
   }
 
   if (filteredTrees.length === 0) {
@@ -1663,7 +1825,7 @@ function setThemeMode(val) {
 }
 
 function selectDeckById(deckId) {
-  if (!MAHAVIVO_SOURCES[deckId]) return;
+  if (!getAppDeckMeta(deckId)) return;
   appState.activeDeckId = deckId;
   appState.deltaOnly = false;
   if (!appState.popover.pinned) appState.popover.activeId = null;
@@ -1744,8 +1906,13 @@ function loadMoreTrees() {
 }
 
 function copyBasketPrompt() {
-  const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
-  copyTextSafe(buildBasketChatPrompt(), `已复制 ${appState.basketWords.length} 词 ${chatTag} 口令`);
+  const scenario = getActiveChaosScenario();
+  const promptText = buildBasketChatPrompt();
+  if (!promptText) {
+    showToast("词筐为空，请先抽词", "error");
+    return;
+  }
+  copyTextSafe(promptText, `已复制「${scenario.label}」剧本（${appState.basketWords.length} 词）`);
 }
 
 function toggleFocusReveal() {
@@ -1781,15 +1948,17 @@ function importSaveKeyFromInput() {
   const raw = document.getElementById("save-key-input")?.value || "";
   try {
     const { deckId, count, states } = decodeDeckSaveKey(raw);
-    const targetDeckId = MAHAVIVO_SOURCES[deckId] ? deckId : appState.activeDeckId;
-    if (MAHAVIVO_SOURCES[deckId] && deckId !== appState.activeDeckId) {
+    const matchedMeta = getAppDeckMeta(deckId);
+    const targetDeckId = matchedMeta ? deckId : appState.activeDeckId;
+    if (matchedMeta && deckId !== appState.activeDeckId) {
       appState.activeDeckId = deckId;
       appState.deltaOnly = false;
       recompileActiveDeck();
     }
+    const targetMeta = getAppDeckMeta(targetDeckId);
     const fullWords = getCanonicalDeckSortedWords(targetDeckId);
     let words = fullWords;
-    if (count !== fullWords.length && (targetDeckId === "cet6" || targetDeckId === "toefl")) {
+    if (count !== fullWords.length && targetMeta && Array.isArray(targetMeta.deltaExclude) && targetMeta.deltaExclude.length > 0) {
       const deltaWords = normalizeAndSortDeckWords(getDeltaDeckRawWords(targetDeckId));
       if (count === deltaWords.length) {
         words = deltaWords;
@@ -2006,6 +2175,9 @@ if (typeof document !== "undefined") {
       } else if (action === "verify-basket") {
         e.stopPropagation();
         quickLaunchBasketGatekeeper();
+      } else if (action === "reroll-chaos") {
+        e.stopPropagation();
+        rerollChaosScenario(false);
       } else if (action === "copy-basket-prompt") {
         e.stopPropagation();
         copyBasketPrompt();
