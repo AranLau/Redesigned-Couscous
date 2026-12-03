@@ -1,14 +1,15 @@
 /* ============================================================================
-   Redesigned-Couscous V4.5 · Application Controller
+   Redesigned-Couscous V4.6 · Application Controller
    ============================================================================ */
 
-const STORAGE_LEDGER_KEY  = "cet4_triage_v2_shared_ledger";
-const STORAGE_OBS_KEY     = "cet4_triage_v4_obs_ledger";
-const STORAGE_BASKET_KEY  = "cet4_triage_v2_daily_basket";
-const STORAGE_DECK_PREF   = "cet4_triage_v2_active_deck";
-const STORAGE_THEME_KEY   = "cet4_triage_v3_theme_mode";
-const STORAGE_COLUMNS_KEY = "cet4_triage_v4_columns";
-const STORAGE_LEGACY_V01  = "cet4_cybernetic_triage_v01_savekey";
+const STORAGE_LEDGER_KEY      = "cet4_triage_v2_shared_ledger";
+const STORAGE_OBS_KEY         = "cet4_triage_v4_obs_ledger";
+const STORAGE_CHAOS_STATS_KEY = "cet4_triage_v4_chaos_stats";
+const STORAGE_BASKET_KEY      = "cet4_triage_v2_daily_basket";
+const STORAGE_DECK_PREF       = "cet4_triage_v2_active_deck";
+const STORAGE_THEME_KEY       = "cet4_triage_v3_theme_mode";
+const STORAGE_COLUMNS_KEY     = "cet4_triage_v4_columns";
+const STORAGE_LEGACY_V01      = "cet4_cybernetic_triage_v01_savekey";
 
 const IDB_NAME = "cet4_mahavivo_wordlists_cache_v2";
 const IDB_STORE = "raw_files";
@@ -48,6 +49,8 @@ const appState = {
   compiled: null,
   ledger: {},
   obsLedger: {},           // Silent observation ledger: { [wordLower]: { d, s, m, v } }
+  chaosStats: {},          // Silent FLTrust scenario ledger: { [scenarioId]: { shown, firstPass, retestPass, miss } }
+  basketWordSourceMap: {}, // Transient wordLower -> scenarioId tag set on copyBasketPrompt
   basketWords: [],
   activeChaosId: null,     // Currently rolled background scenario id from config.js chaosDeck
   basketDrawerOpen: false, // Pinned state of Dynamic Island tray
@@ -91,6 +94,19 @@ function recordWordObservation(wordLower, opts = {}) {
   appState.obsLedger[wordLower] = { d: today, s: streak, m: misses, v: verified };
 }
 
+function recordChaosScenarioOutcome(wordLower, outcome) {
+  const scId = appState.basketWordSourceMap && appState.basketWordSourceMap[wordLower];
+  if (!scId) return;
+  if (!appState.chaosStats || typeof appState.chaosStats !== "object") appState.chaosStats = {};
+  const prev = appState.chaosStats[scId] || { shown: 0, firstPass: 0, retestPass: 0, miss: 0 };
+  prev.shown = (prev.shown || 0) + 1;
+  if (outcome === "firstPass") prev.firstPass = (prev.firstPass || 0) + 1;
+  else if (outcome === "retestPass") prev.retestPass = (prev.retestPass || 0) + 1;
+  else prev.miss = (prev.miss || 0) + 1;
+  appState.chaosStats[scId] = prev;
+  delete appState.basketWordSourceMap[wordLower];
+}
+
 function appSpeakerSvg() {
   return `<svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5L5.8 7.5H3.2v5h2.6l3.7 3V4.5z"/><path d="M13.2 7.2a4.2 4.2 0 010 5.6"/><path d="M15.6 5a7.3 7.3 0 010 10"/></svg>`;
 }
@@ -128,12 +144,20 @@ function loadSharedLedger() {
 
   appState.ledger = map;
   appState.obsLedger = {};
+  appState.chaosStats = {};
   try {
     const rawObs = localStorage.getItem(STORAGE_OBS_KEY);
     if (rawObs) {
       const parsedObs = JSON.parse(rawObs);
       if (parsedObs && typeof parsedObs === "object" && !Array.isArray(parsedObs)) {
         appState.obsLedger = parsedObs;
+      }
+    }
+    const rawChaos = localStorage.getItem(STORAGE_CHAOS_STATS_KEY);
+    if (rawChaos) {
+      const parsedChaos = JSON.parse(rawChaos);
+      if (parsedChaos && typeof parsedChaos === "object" && !Array.isArray(parsedChaos)) {
+        appState.chaosStats = parsedChaos;
       }
     }
   } catch (_) {}
@@ -166,6 +190,7 @@ function saveSharedLedger() {
   try {
     localStorage.setItem(STORAGE_LEDGER_KEY, JSON.stringify(appState.ledger));
     localStorage.setItem(STORAGE_OBS_KEY, JSON.stringify(appState.obsLedger || {}));
+    localStorage.setItem(STORAGE_CHAOS_STATS_KEY, JSON.stringify(appState.chaosStats || {}));
     localStorage.setItem(STORAGE_BASKET_KEY, JSON.stringify(appState.basketWords));
     localStorage.setItem(STORAGE_DECK_PREF, appState.activeDeckId);
     localStorage.setItem(STORAGE_COLUMNS_KEY, String(appState.columns));
@@ -582,6 +607,7 @@ function drawSmartDailyBasket() {
   const TARGET_MIN = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
   const rawMax = typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15;
   const TARGET_MAX = Math.max(TARGET_MIN, rawMax);
+  const MAX_PER_TREE = typeof getRule === "function" ? getRule("basket.maxPerTree", 2) : 2;
 
   const scenes = getAppScenes();
   const fallbackScope = scenes.length > 0 ? scenes[0].id : "Ch01";
@@ -592,16 +618,29 @@ function drawSmartDailyBasket() {
 
   const chosen = appState.basketWords.slice();
   const chosenSet = new Set(chosen);
+  const treeBatchCounts = new Map();
   let addedNow = 0;
   const todayIdx = getCurrentDayIndex();
 
-  // Pass 0 & 1: Silent decay gravity picks overdue Gap/Hazy/Miss words (current scene first, then deck-wide)
+  const tryAddWord = (wordLower, treeId, enforceCap) => {
+    if (chosenSet.has(wordLower)) return false;
+    const usedInTree = treeBatchCounts.get(treeId) || 0;
+    if (enforceCap && usedInTree >= MAX_PER_TREE) return false;
+    chosen.push(wordLower);
+    chosenSet.add(wordLower);
+    treeBatchCounts.set(treeId, usedInTree + 1);
+    addedNow++;
+    return true;
+  };
+
+  // Pass 0 & 1: Silent decay gravity picks overdue Gap/Hazy/Miss words with per-tree stratified cap first
   const reviewPools = [scopeTrees, appState.compiled.allTrees];
   for (let p = 0; p < reviewPools.length && addedNow < TARGET_MIN; p++) {
     const candidates = [];
     const poolTrees = reviewPools[p];
     for (let tIdx = 0; tIdx < poolTrees.length; tIdx++) {
-      const words = poolTrees[tIdx].words;
+      const tree = poolTrees[tIdx];
+      const words = tree.words;
       for (let wIdx = 0; wIdx < words.length; wIdx++) {
         const w = words[wIdx];
         if (chosenSet.has(w.wordLower)) continue;
@@ -609,31 +648,36 @@ function drawSmartDailyBasket() {
         if (st !== 3 && st !== 2) continue;
         const score = computeSilentGravity(w.wordLower, st, todayIdx);
         if (score < 0) continue;
-        candidates.push({ wordLower: w.wordLower, score, order: tIdx * 1000 + wIdx });
+        candidates.push({ wordLower: w.wordLower, treeId: tree.treeId, score, order: tIdx * 1000 + wIdx });
       }
     }
     candidates.sort((a, b) => b.score - a.score || a.order - b.order);
     for (let i = 0; i < candidates.length && addedNow < TARGET_MIN; i++) {
-      if (chosenSet.has(candidates[i].wordLower)) continue;
-      chosen.push(candidates[i].wordLower);
-      chosenSet.add(candidates[i].wordLower);
-      addedNow++;
+      tryAddWord(candidates[i].wordLower, candidates[i].treeId, true);
+    }
+    for (let i = 0; i < candidates.length && addedNow < TARGET_MIN; i++) {
+      tryAddWord(candidates[i].wordLower, candidates[i].treeId, false);
     }
   }
 
-  // Pass 2: Top up from unseen words in root-tree clusters (current scene first, then deck-wide)
+  // Pass 2: Stratified top-up from unseen words (maxPerTree per tree first, relaxed pass only if scene is tiny)
   const unseenPools = [scopeTrees, appState.compiled.allTrees];
   for (let p = 0; p < unseenPools.length && addedNow < TARGET_MIN; p++) {
     const poolTrees = unseenPools[p];
-    for (let tIdx = 0; tIdx < poolTrees.length; tIdx++) {
-      if (addedNow >= TARGET_MIN) break;
-      const matches = poolTrees[tIdx].words.filter(w => !chosenSet.has(w.wordLower) && getWordState(w.wordLower) === 0);
-      if (matches.length === 0) continue;
-      for (let m = 0; m < matches.length; m++) {
-        if (addedNow >= TARGET_MAX) break;
-        chosen.push(matches[m].wordLower);
-        chosenSet.add(matches[m].wordLower);
-        addedNow++;
+    for (let tIdx = 0; tIdx < poolTrees.length && addedNow < TARGET_MIN; tIdx++) {
+      const tree = poolTrees[tIdx];
+      const matches = tree.words.filter(w => !chosenSet.has(w.wordLower) && getWordState(w.wordLower) === 0);
+      for (let m = 0; m < matches.length && addedNow < TARGET_MAX; m++) {
+        if (!tryAddWord(matches[m].wordLower, tree.treeId, true)) break;
+        if (addedNow >= TARGET_MIN) break;
+      }
+    }
+    for (let tIdx = 0; tIdx < poolTrees.length && addedNow < TARGET_MIN; tIdx++) {
+      const tree = poolTrees[tIdx];
+      const matches = tree.words.filter(w => !chosenSet.has(w.wordLower) && getWordState(w.wordLower) === 0);
+      for (let m = 0; m < matches.length && addedNow < TARGET_MAX; m++) {
+        tryAddWord(matches[m].wordLower, tree.treeId, false);
+        if (addedNow >= TARGET_MIN) break;
       }
     }
   }
@@ -790,11 +834,11 @@ function rerollChaosScenario(silent = false) {
 function buildBasketChatPrompt() {
   if (!appState.compiled || appState.basketWords.length === 0) return "";
 
-  const basketSet = new Set(appState.basketWords);
-  const grouped = [];
+  const wordObjMap = new Map();
   appState.compiled.allTrees.forEach(tree => {
-    const hits = tree.words.filter(w => basketSet.has(w.wordLower));
-    if (hits.length > 0) grouped.push({ tree, hits });
+    tree.words.forEach(w => {
+      if (!wordObjMap.has(w.wordLower)) wordObjMap.set(w.wordLower, w);
+    });
   });
 
   const activeSceneMeta = getAppScenes().find(s => s.id === appState.activeSceneId);
@@ -802,14 +846,13 @@ function buildBasketChatPrompt() {
     ? `${activeSceneMeta.title}（${activeSceneMeta.chat_context}）`
     : "跨场景综合语境";
 
-  const treeLines = grouped.map(({ tree, hits }) => {
-    const wList = hits.map(h => {
-      const st = getWordState(h.wordLower);
-      const tag = st === 3 ? "Gap" : st === 2 ? "Hazy" : "New";
-      return `  - [${tag}] **${h.word}** ${h.phonetic} (${h.meaning})`;
-    }).join("\n");
-    return `### ${tree.title}\n${wList}`;
-  }).join("\n\n");
+  // Compact flat list prevents models from mimicking root-tree headers or writing stage scripts
+  const flatLines = appState.basketWords.map(wLower => {
+    const h = wordObjMap.get(wLower);
+    if (!h) return `- **${wLower}**`;
+    const shortMean = typeof compactMeaningText === "function" ? compactMeaningText(h.meaning) : h.meaning;
+    return `- **${h.word}**（${shortMean}）`;
+  }).join("\n");
 
   const scenario = getActiveChaosScenario();
   const deckMeta = getAppDeckMeta(appState.activeDeckId);
@@ -820,11 +863,11 @@ function buildBasketChatPrompt() {
       sceneTheme,
       deckBadge,
       wordCount: appState.basketWords.length,
-      wordLines: treeLines
+      wordLines: flatLines
     });
   }
 
-  return `# 词筐剧本 · ${scenario.label}（${appState.basketWords.length} 词 · ${deckBadge}）\n${sceneTheme}\n\n${treeLines}`;
+  return `# 中英混写小说片段 · ${scenario.label}（${appState.basketWords.length} 词 · ${deckBadge}）\n\n${flatLines}`;
 }
 
 function buildFullDiagnosticMarkdown(telemetry, saveKey) {
@@ -1912,7 +1955,11 @@ function copyBasketPrompt() {
     showToast("词筐为空，请先抽词", "error");
     return;
   }
-  copyTextSafe(promptText, `已复制「${scenario.label}」剧本（${appState.basketWords.length} 词）`);
+  if (!appState.basketWordSourceMap) appState.basketWordSourceMap = {};
+  appState.basketWords.forEach(wLower => {
+    appState.basketWordSourceMap[wLower] = scenario.id;
+  });
+  copyTextSafe(promptText, `已复制「${scenario.label}」故事提示词（${appState.basketWords.length} 词）`);
 }
 
 function toggleFocusReveal() {

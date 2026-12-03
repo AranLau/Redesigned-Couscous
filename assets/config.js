@@ -1,5 +1,5 @@
 /* ============================================================================
-   Redesigned-Couscous · V4.5 通用静态框架配置中心 (assets/config.js)
+   Redesigned-Couscous · V4.6 通用静态框架配置中心 (assets/config.js)
    融合 DSH 风格配置兜底 + V2 人类 Heading 单一真源 + Chaos 背景抽卡池
 
    修改说明：
@@ -7,12 +7,12 @@
    2. 改运行参数：改 APP_CONFIG.rules（越界或误删会自动回退默认值）。
    3. 换词库 / 改 Delta 继承：改 APP_CONFIG.decks（内核不再硬编码考纲名）。
    4. 改章节 Heading 与语境：改 APP_CONFIG.sceneHeadings（机器分词表留在 seed_data.js）。
-   5. 加减背景抽卡与剧本模板：改 APP_CONFIG.chaosDeck（直接交给任意外部 LLM）。
+   5. 加减背景抽卡与叙事模板：改 APP_CONFIG.chaosDeck（直接交给任意外部 LLM）。
    ============================================================================ */
 
 var BUILTIN_DEFAULT_COPY = {
   // A. 全局与顶栏胶囊
-  "app.version": "V4.5",
+  "app.version": "V4.6",
   "app.pageTitle": "Redesigned-Couscous 重设过的超级古斯米",
   "status.verifiedPrefix": "已看",
   "status.safe": "Safe",
@@ -71,7 +71,7 @@ var BUILTIN_DEFAULT_COPY = {
   // C. 指南气泡与主画布
   "sop.title": "日常用法",
   "sop.step1": "1. 认识词根点「整组 Safe」；单行按 1 / 2 / 3 标状态（标 Gap 自动进词筐），按空格听读音。",
-  "sop.step2": "2. 点底部词筐随机抽一张背景卡，一键复制剧本丢给任意 LLM 当邪修短剧看或当文游演。",
+  "sop.step2": "2. 点底部词筐随机抽一张背景卡，一键复制故事提示词丢给任意 LLM 当中英混写爽文看或当文游演。",
   "sop.step3": "3. 玩完回来点「测验」抽查过关，按 Esc 可随时收起。",
   "workspace.kbdHint": "悬停词行按 1/2/3 标状态 · 空格听读音",
   "workspace.touchHint": "点词行标状态 · 点喇叭听读音",
@@ -104,7 +104,7 @@ var BUILTIN_DEFAULT_COPY = {
   "basket.verify.btn": "测验",
   "basket.tray.title": "生词筐",
   "basket.chaos.rerollTooltip": "点一下随机换一张背景卡",
-  "basket.copyPrompt.label": "复制剧本",
+  "basket.copyPrompt.label": "复制故事",
   "basket.directSafe.label": "全标 Safe",
   "basket.clear.label": "清空",
 
@@ -282,21 +282,28 @@ var BUILTIN_DEFAULT_CHAOS_DECK = {
       label: "外刊冷静特写",
       vibe: "经济学人 / 纽约客式微型非虚构特写，克制、锋利、信息密度高",
       hook: "围绕真实社会/科技切面写一段有观点的短特写，拒绝鸡汤与套话"
+    },
+    {
+      id: "crossover",
+      label: "硬核缝合怪",
+      vibe: "故意把现代硬核工程/社会学概念和狗血修仙/霸总冲突撞在一起，一本正经地荒诞",
+      hook: "把极客冷幽默和网文爽感焊死，反差越离谱越严肃越好笑",
+      injectSceneTheme: true
     }
   ],
   promptTemplate: [
-    "# 词筐剧本 · {scenarioLabel}（{wordCount} 词 · {deckBadge}）",
-    "背景设定：{scenarioVibe}。",
-    "叙事基调：{scenarioHook}。",
-    "关联场景线索：{sceneTheme}。",
-    "",
-    "## 本幕必须自然埋入的目标词（按词根/词组分组）",
+    "# 中英混写小说片段 · {scenarioLabel}（{wordCount} 词 · {deckBadge}）",
+    "风格设定：{scenarioVibe}。",
+    "叙事要求：{scenarioHook}。",
+    "{sceneThemeLine}## 目标词（共 {wordCount} 词，自然揉进正文）",
     "{wordLines}",
     "",
-    "## 演出规则（直接开演，不用打招呼）",
-    "1. 用高张力的中英混写推进一段 260–420 字的剧情，**自然嵌入上面全部英文目标词**；每个目标词首次出现时紧跟括号简注中文（例：`overturn（掀翻）`），严禁跳戏讲课、解释词根或另列词汇表。",
-    "2. 结尾停在一个具体悬念或抉择点，给出 2–3 个走向选项（或留给玩家自由接戏）：我回「继续」你就演下一幕，我直接接台词/做选择就按文字游戏继续推进。",
-    "3. 如果我在回复里主动用上了目标词，在剧情里顺势放大它的效果。"
+    "## 行文示范（照此语感直接开写，不用打招呼）",
+    "> 他骤然 overturn（掀翻）茶几，水晶杯重重 smash（砸碎）在地面。她没有 grovel（卑躬屈膝），只是冷静地提出分期 compensate（赔偿）。",
+    "",
+    "## 写作规则",
+    "1. 直接输出一段 300–450 字的连贯网文小说段落（中英混写），自然嵌入上面全部 {wordCount} 个英文词且首次出现时紧跟括号简注中文；严禁讲课、人物设定表、舞台指示或末尾词汇核对表。",
+    "2. 结尾停在一个具体悬念上，给 2 个短选项让我接戏；我回「继续」你就顺着往下写。"
   ].join("\n")
 };
 
@@ -312,6 +319,7 @@ window.APP_CONFIG = {
     "compiler.microClusterSize": 8,              // 短词每组词数（3-30）
     "basket.gateMin": 12,                        // 每次抽词下限（1-60）
     "basket.gateMax": 15,                        // 每次抽词上限（1-80）
+    "basket.maxPerTree": 2,                      // 单批同词根/词组最多抽几词（1-10，防同根扎堆）
     "gatekeeper.defaultAnswerMode": "choose_meaning", // 默认题型: "choose_meaning" | "choose_word" | "cloze_spell"
     "gatekeeper.defaultSoundEnabled": true,      // 默认开启声音: true | false
     "gatekeeper.defaultTreeBossGuard": true,     // 默认开启整组抽查: true | false
@@ -431,7 +439,8 @@ window.APP_CONFIG = {
         id: String(sc.id),
         label: String(sc.label),
         vibe: String(sc.vibe || sc.label),
-        hook: String(sc.hook || "自然推进高张力剧情")
+        hook: String(sc.hook || "自然推进高张力剧情"),
+        injectSceneTheme: Boolean(sc.injectSceneTheme)
       });
     }
     return out.length > 0 ? out : BUILTIN_DEFAULT_CHAOS_DECK.scenarios;
@@ -443,12 +452,17 @@ window.APP_CONFIG = {
       ? cfgDeck.promptTemplate
       : BUILTIN_DEFAULT_CHAOS_DECK.promptTemplate;
     var sc = scenario || getChaosScenarios()[0];
+    var rawTheme = vars && vars.sceneTheme ? String(vars.sceneTheme).trim() : "";
+    var sceneThemeLine = (sc.injectSceneTheme && rawTheme)
+      ? ("强行缝合的硬核线索：" + rawTheme + "。\n\n")
+      : "\n";
     var merged = Object.assign({
       scenarioId: sc.id,
       scenarioLabel: sc.label,
       scenarioVibe: sc.vibe,
       scenarioHook: sc.hook,
-      sceneTheme: "",
+      sceneTheme: rawTheme,
+      sceneThemeLine: sceneThemeLine,
       deckBadge: "",
       wordCount: 0,
       wordLines: ""
@@ -482,6 +496,7 @@ window.APP_CONFIG = {
     "compiler.microClusterSize":      { type: "int", min: 3, max: 30, fallback: 8 },
     "basket.gateMin":                 { type: "int", min: 1, max: 60, fallback: 12 },
     "basket.gateMax":                 { type: "int", min: 1, max: 80, fallback: 15 },
+    "basket.maxPerTree":              { type: "int", min: 1, max: 10, fallback: 2 },
     "gatekeeper.defaultAnswerMode":   { type: "enum", values: ["choose_meaning", "choose_word", "cloze_spell"], fallback: "choose_meaning" },
     "gatekeeper.defaultSoundEnabled": { type: "boolean", fallback: true },
     "gatekeeper.defaultTreeBossGuard":{ type: "boolean", fallback: true },

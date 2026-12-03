@@ -881,7 +881,8 @@ function applyGatekeeperSettlement() {
 
   gkState.baseWords.forEach(({ wordObj }) => {
     const wKey = wordObj.wordLower;
-    const finalTier = gkState.records[wKey]?.finalTier || 3;
+    const rec = gkState.records[wKey];
+    const finalTier = rec?.finalTier || 3;
     appState.ledger[wKey] = finalTier;
     if (typeof recordWordObservation === "function") {
       if (finalTier === 1 || finalTier === 2) {
@@ -889,6 +890,10 @@ function applyGatekeeperSettlement() {
       } else {
         recordWordObservation(wKey, { missed: true, verified: false, resetStreak: true });
       }
+    }
+    if (typeof recordChaosScenarioOutcome === "function") {
+      const outcome = rec?.firstTryClean ? "firstPass" : (rec?.retestPassed ? "retestPass" : "miss");
+      recordChaosScenarioOutcome(wKey, outcome);
     }
     if (finalTier === 1) cntSafe++;
     else if (finalTier === 2) cntFuzzy++;
