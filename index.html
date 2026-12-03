@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Redesigned-Couscous：四级、六级与托福 12 场景词根派生树分诊看板" />
+  <meta name="description" content="Redesigned-Couscous：四级、六级与托福词根词组背词本" />
   <title>Redesigned-Couscous 重设过的超级古斯米</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="assets/config.js"></script>
   <script>
     (function () {
@@ -21,470 +24,377 @@
   </script>
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
-<body class="min-h-screen flex flex-col selection:bg-slate-200 selection:text-slate-900">
+<body class="min-h-screen pb-40 selection:bg-slate-900 selection:text-white">
 
-  <div id="toast-container" aria-live="polite" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+  <div id="toast-container" aria-live="polite" class="fixed top-16 right-4 z-50 flex flex-col gap-1.5 pointer-events-none max-w-xs"></div>
 
-  <!-- ==========================================================================
-       STICKY HEADER: DECK SWITCHER + SUITE C TELEMETRY (Safe / Hazy / Gap / Miss)
-       ========================================================================== -->
-  <header class="bg-white border-b border-slate-300 sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
-      <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="inline-block w-2.5 h-2.5 rounded-full bg-slate-800"></span>
-          <h1 data-i18n="header.brand.title" class="text-base font-bold tracking-tight text-slate-900">
-            Cybernetic Vocab Triage
-          </h1>
-          <span
-            id="app-version-badge"
-            data-i18n="app.version"
-            data-i18n-title="header.brand.versionTooltip"
-            title="当前版本 V4：支持 config.js 集中配置、词典真人发音与穿插抽查"
-            class="font-mono-tech text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-white border border-slate-700 font-bold mr-0.5 cursor-help"
-          >V4</span>
+  <!-- Single-Row Floating Capsule Header -->
+  <header class="sticky top-3 z-40 px-3 sm:px-6">
+    <div class="max-w-4xl mx-auto top-capsule-bar rounded-full px-3 py-1.5 flex items-center justify-between gap-1.5">
 
-          <select
-            id="deck-selector"
-            onchange="handleDeckSelectChange(event)"
-            aria-label="选择难度词库"
-            data-i18n-aria="header.deck.ariaLabel"
-            class="font-mono-tech text-xs px-2.5 py-1.5 rounded bg-slate-100 border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:border-slate-700 cursor-pointer"
-          >
-            <option value="cet4" data-i18n="header.deck.cet4">📗 Lv.1 四级考纲全集 (CET4_edited.txt)</option>
-            <option value="cet6" data-i18n="header.deck.cet6">📘 Lv.2 六级考纲进阶 (CET6_edited.txt)</option>
-            <option value="toefl" data-i18n="header.deck.toefl">📙 Lv.3 托福考纲全集 (TOEFL.txt)</option>
-            <option value="toefl_pure" data-i18n="header.deck.toeflPure">🔥 Lv.4 纯托福核心攻关 (TOEFL_delete_CET4+6.txt)</option>
-          </select>
-
-          <button id="btn-delta-toggle" onclick="toggleDeltaOnly()" aria-pressed="false" class="hidden btn-tactile text-xs px-2.5 py-1 rounded border">
-            ✨ 仅看本级净增词
-          </button>
-
-          <button id="source-status-badge" onclick="scrollToMahavivoDock()" class="btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700">
-            加载词库中...
-          </button>
+      <!-- Left: Brand + Deck Capsule + Chapter Capsule -->
+      <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
+        <div class="flex items-center gap-1.5 pl-2 pr-1 shrink-0">
+          <span class="geo-dot" style="background:#10b981;"></span>
+          <span data-i18n="header.brand.title" class="font-semibold text-[13.5px] tracking-tight hidden md:inline">Redesigned-Couscous</span>
+          <span id="app-version-badge" data-i18n="app.version" data-i18n-title="header.brand.versionTooltip" class="font-mono-tech text-[10.5px] px-1.5 py-0.5 rounded-md font-medium hidden sm:inline" style="background: var(--bg-subtle); color: var(--text-sec);">V4</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 font-mono-tech text-xs">
-          <div class="px-2.5 py-1 rounded bg-slate-100 border border-slate-300 text-slate-800 font-medium">
-            <span data-i18n="status.verifiedPrefix">已盘点</span> <span id="stat-verified" class="font-bold text-slate-950">0</span> / <span id="stat-total">0</span>
-          </div>
-          <div class="px-2 py-1 rounded bg-slate-50 border border-slate-300 text-slate-700">
-            <span data-i18n="status.safe">🔘 Safe</span> <span id="stat-safe" class="font-semibold text-emerald-700">0</span>
-          </div>
-          <div class="px-2 py-1 rounded bg-amber-50 border border-amber-300 text-amber-800">
-            <span data-i18n="status.hazy">🟡 Hazy</span> <span id="stat-fuzzy" class="font-semibold">0</span>
-          </div>
-          <div class="px-2 py-1 rounded bg-red-50 border border-red-300 text-red-800">
-            <span data-i18n="status.gap">🔴 Gap</span> <span id="stat-blind" class="font-semibold">0</span>
-          </div>
-          <div data-i18n-title="header.scars.tooltip" class="px-2 py-1 rounded bg-orange-50 border border-orange-300 text-orange-800" title="抽查答错或看过提示的词（答对后仍保留橙标提醒，点击词条橙标可手动清除）">
-            <span data-i18n="status.miss">⚡ Miss</span> <span id="stat-scars" class="font-semibold">0</span>
-          </div>
-          <button id="btn-sound-toggle" onclick="toggleSoundEnabled()" aria-pressed="true" data-i18n-title="header.sound.tooltip" title="开关答题音效与自动跟读（静音时点词条 🔊 仍可试听读音）" class="btn-tactile px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200">
-            🔊 音效
+        <!-- Capsule 1: Deck & Delta -->
+        <div class="relative" id="wrap-pop-deck">
+          <button type="button" id="btn-pop-deck" class="nav-pill" aria-expanded="false" data-i18n-aria="header.deck.ariaLabel">
+            <span id="lbl-active-deck" class="font-medium">CET-4</span>
+            <span id="badge-delta-dot" class="hidden geo-dot" style="background:#3b82f6;width:5px;height:5px;"></span>
+            <svg id="pin-icon-deck" class="hidden w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
+            <svg class="w-3 h-3 opacity-50 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
           </button>
-          <select
-            id="theme-mode-selector"
-            onchange="handleThemeModeChange(event)"
-            aria-label="色调模式"
-            data-i18n-aria="header.theme.ariaLabel"
-            data-i18n-title="header.theme.tooltip"
-            title="切换明亮 / 黑暗 / 跟随系统主题"
-            class="font-mono-tech text-xs px-2 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 font-medium focus:outline-none focus:border-slate-700 cursor-pointer"
-          >
-            <option value="light" data-i18n="header.theme.light">明亮</option>
-            <option value="dark" data-i18n="header.theme.dark">黑暗</option>
-            <option value="system" data-i18n="header.theme.system" selected>系统</option>
-          </select>
+
+          <div id="panel-pop-deck" class="popover-panel left-0 w-[276px] sm:w-[300px] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between pb-2 border-b" style="border-color: var(--border-hair);">
+              <span id="source-status-badge" class="text-[11px] font-mono-tech" style="color: var(--text-mute);">词表加载中...</span>
+              <button type="button" data-pin-toggle="deck" class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--track-bg); color: var(--text-sec);">
+                <span id="pin-badge-deck" data-i18n="popover.pin">固定</span>
+              </button>
+            </div>
+            <div class="space-y-1" id="deck-options-list"></div>
+            <div id="delta-toggle-row" class="hidden pt-2 border-t flex items-center justify-between gap-2" style="border-color: var(--border-hair);">
+              <div>
+                <div id="lbl-delta-title" class="text-xs font-medium">只看新增词</div>
+                <div data-i18n="header.delta.hint" class="text-[11px]" style="color: var(--text-mute);">隐藏低级别词库里已有的词</div>
+              </div>
+              <button type="button" id="btn-delta-toggle" aria-pressed="false" class="soft-chip">关</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Capsule 2: Chapter Selector (Ch00 + ALL + Ch01..Ch12) -->
+        <div class="relative" id="wrap-pop-chapter">
+          <button type="button" id="btn-pop-chapter" class="nav-pill" aria-expanded="false">
+            <span id="lbl-active-chapter" class="font-medium truncate max-w-[132px] sm:max-w-[220px]">Ch01</span>
+            <span id="lbl-chapter-ratio" class="text-[11px] font-mono-tech opacity-60">0/0</span>
+            <svg id="pin-icon-chapter" class="hidden w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
+            <svg class="w-3 h-3 opacity-50 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
+          </button>
+
+          <div id="panel-pop-chapter" class="popover-panel left-0 w-[326px] sm:w-[468px] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between pb-2 border-b" style="border-color: var(--border-hair);">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="btn-scene-all" data-action="select-scene" data-scene-id="ALL" aria-pressed="false" data-i18n="header.chapter.allTitle" class="soft-chip">全部章节</button>
+                <button type="button" id="btn-scene-ch00" data-action="select-scene" data-scene-id="Ch00" aria-pressed="false" data-i18n="header.chapter.ch00Title" class="soft-chip">Ch00 · 常用词缀表</button>
+              </div>
+              <button type="button" data-pin-toggle="chapter" class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--track-bg); color: var(--text-sec);">
+                <span id="pin-badge-chapter" data-i18n="popover.pin">固定</span>
+              </button>
+            </div>
+            <div id="scene-chapters-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[300px] overflow-y-auto pr-0.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Telemetry/View Capsule + Sync Capsule + Guide Capsule -->
+      <div class="flex items-center gap-1 shrink-0">
+        <!-- Capsule 3: Telemetry + Filters + Layout + Preferences -->
+        <div class="relative" id="wrap-pop-filter">
+          <button type="button" id="btn-pop-filter" class="nav-pill" aria-expanded="false">
+            <span class="inline-flex items-center gap-2 text-xs font-mono-tech">
+              <span class="inline-flex items-center gap-1"><span class="geo-dot geo-dot-safe"></span><span id="hdr-stat-safe">0</span></span>
+              <span class="inline-flex items-center gap-1"><span class="geo-dot geo-dot-hazy"></span><span id="hdr-stat-fuzzy">0</span></span>
+              <span class="inline-flex items-center gap-1"><span class="geo-dot geo-dot-gap"></span><span id="hdr-stat-blind">0</span></span>
+            </span>
+            <span class="text-xs opacity-30">|</span>
+            <span id="lbl-view-summary" data-i18n="header.view.label" class="text-xs">视图</span>
+            <svg id="pin-icon-filter" class="hidden w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
+          </button>
+
+          <div id="panel-pop-filter" class="popover-panel right-0 w-[312px] sm:w-[344px] p-4 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b" style="border-color: var(--border-hair);">
+              <span class="text-xs font-mono-tech" style="color: var(--text-sec);">
+                <span data-i18n="status.verifiedPrefix">已看</span> <strong id="stat-verified" style="color: var(--text-main);">0</strong> / <span id="stat-total">0</span>
+              </span>
+              <button type="button" data-pin-toggle="filter" class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--track-bg); color: var(--text-sec);">
+                <span id="pin-badge-filter" data-i18n="popover.pin">固定</span>
+              </button>
+            </div>
+
+            <!-- 4-State Summary Strip -->
+            <div class="grid grid-cols-4 gap-1.5 text-center">
+              <div class="rounded-xl py-2 px-1" style="background: var(--bg-subtle);">
+                <div class="inline-flex items-center gap-1 text-[11px]" style="color: var(--text-sec);"><span class="geo-dot geo-dot-safe"></span><span data-i18n="status.safe">Safe</span></div>
+                <div id="stat-safe" class="text-sm font-semibold font-mono-tech mt-0.5">0</div>
+              </div>
+              <div class="rounded-xl py-2 px-1" style="background: var(--bg-subtle);">
+                <div class="inline-flex items-center gap-1 text-[11px]" style="color: var(--text-sec);"><span class="geo-dot geo-dot-hazy"></span><span data-i18n="status.hazy">Hazy</span></div>
+                <div id="stat-fuzzy" class="text-sm font-semibold font-mono-tech mt-0.5 text-amber-500">0</div>
+              </div>
+              <div class="rounded-xl py-2 px-1" style="background: var(--bg-subtle);">
+                <div class="inline-flex items-center gap-1 text-[11px]" style="color: var(--text-sec);"><span class="geo-dot geo-dot-gap"></span><span data-i18n="status.gap">Gap</span></div>
+                <div id="stat-blind" class="text-sm font-semibold font-mono-tech mt-0.5 text-rose-500">0</div>
+              </div>
+              <div class="rounded-xl py-2 px-1" style="background: var(--bg-subtle);">
+                <div class="inline-flex items-center gap-1 text-[11px]" style="color: var(--text-sec);">
+                  <svg class="w-2.5 h-2.5 text-orange-500" viewBox="0 0 12 12"><path d="M6.8 1L2.2 6.8h3.3L4.8 11l5-5.8H6.5L6.8 1z" fill="currentColor"/></svg><span data-i18n="status.miss">Miss</span>
+                </div>
+                <div id="stat-scars" class="text-sm font-semibold font-mono-tech mt-0.5 text-orange-500">0</div>
+              </div>
+            </div>
+
+            <!-- Status Filter -->
+            <div>
+              <div data-i18n="toolbar.statusLabel" class="text-[11px] mb-1.5" style="color: var(--text-mute);">状态</div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" id="btn-status-all" data-action="set-status-filter" data-filter="ALL" aria-pressed="true" data-i18n="toolbar.statusAll" class="soft-chip">全部</button>
+                <button type="button" id="btn-status-unchecked" data-action="set-status-filter" data-filter="UNCHECKED" aria-pressed="false" class="soft-chip"><span data-i18n="toolbar.statusUnchecked">未看</span> <span id="count-unchecked-pill" class="font-mono-tech opacity-70">0</span></button>
+                <button type="button" id="btn-status-issues" data-action="set-status-filter" data-filter="ISSUES" aria-pressed="false" class="soft-chip"><span data-i18n="toolbar.statusIssues">Hazy · Gap</span> <span id="count-issues-pill" class="font-mono-tech opacity-70">0</span></button>
+                <button type="button" id="btn-status-scars" data-action="set-status-filter" data-filter="SCARS" aria-pressed="false" class="soft-chip">
+                  <svg class="w-2.5 h-2.5 text-orange-500" viewBox="0 0 12 12"><path d="M6.8 1L2.2 6.8h3.3L4.8 11l5-5.8H6.5L6.8 1z" fill="currentColor"/></svg><span data-i18n="status.miss">Miss</span> <span id="count-scars-pill" class="font-mono-tech opacity-70">0</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Cluster Kind Filter -->
+            <div>
+              <div data-i18n="toolbar.kindLabel" class="text-[11px] mb-1.5" style="color: var(--text-mute);">分组</div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" id="btn-kind-all" data-action="set-kind-filter" data-kind="ALL" aria-pressed="true" data-i18n="toolbar.kindAll" class="soft-chip">全部</button>
+                <button type="button" id="btn-kind-root" data-action="set-kind-filter" data-kind="ROOT_ONLY" aria-pressed="false" data-i18n="toolbar.kindRoot" class="soft-chip">词根组</button>
+                <button type="button" id="btn-kind-native" data-action="set-kind-filter" data-kind="NATIVE_ONLY" aria-pressed="false" data-i18n="toolbar.kindNative" class="soft-chip">短词组</button>
+              </div>
+            </div>
+
+            <!-- Layout Switcher (Single / Double / Focus) -->
+            <div>
+              <div data-i18n="toolbar.layoutLabel" class="text-[11px] mb-1.5" style="color: var(--text-mute);">排版</div>
+              <div class="grid grid-cols-3 gap-1 p-1 rounded-full" style="background: var(--bg-subtle);">
+                <button type="button" id="btn-layout-single" data-action="set-layout" data-layout="SINGLE" data-i18n="toolbar.layoutSingle" class="py-1 rounded-full text-xs font-medium transition">单栏</button>
+                <button type="button" id="btn-layout-double" data-action="set-layout" data-layout="DOUBLE" data-i18n="toolbar.layoutDouble" class="py-1 rounded-full text-xs font-medium transition">双栏</button>
+                <button type="button" id="btn-layout-focus" data-action="set-layout" data-layout="FOCUS" data-i18n="toolbar.layoutFocus" class="py-1 rounded-full text-xs font-medium transition">单卡</button>
+              </div>
+            </div>
+
+            <!-- Switches -->
+            <div class="space-y-2 pt-2 border-t" style="border-color: var(--border-hair);">
+              <div class="flex items-center justify-between text-xs">
+                <span data-i18n="toolbar.blindMeaning.label">遮住释义</span>
+                <button type="button" id="btn-blind-meaning" data-action="toggle-blind" aria-pressed="false" class="soft-chip">关</button>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span data-i18n="toolbar.bossGuard.label" data-i18n-title="toolbar.bossGuard.tooltip">整组抽查</span>
+                <button type="button" id="btn-boss-guard-toggle" data-action="toggle-boss" aria-pressed="true" data-i18n-title="toolbar.bossGuard.tooltip" class="soft-chip">开</button>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span data-i18n="toolbar.sound.label">声音</span>
+                <button type="button" id="btn-sound-toggle" data-action="toggle-sound" aria-pressed="true" class="soft-chip">开</button>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span data-i18n="toolbar.theme.label">外观</span>
+                <div class="inline-flex rounded-full p-0.5" style="background: var(--bg-subtle);">
+                  <button type="button" data-action="set-theme" data-theme-val="light" data-i18n="header.theme.light" class="px-2.5 py-0.5 rounded-full text-[11px]">明亮</button>
+                  <button type="button" data-action="set-theme" data-theme-val="dark" data-i18n="header.theme.dark" class="px-2.5 py-0.5 rounded-full text-[11px]">黑暗</button>
+                  <button type="button" data-action="set-theme" data-theme-val="system" data-i18n="header.theme.system" class="px-2.5 py-0.5 rounded-full text-[11px]">系统</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Capsule 4: Data & Wordlists (Replaces Footer Dock) -->
+        <div class="relative" id="wrap-pop-sync">
+          <button type="button" id="btn-pop-sync" class="nav-pill" aria-expanded="false">
+            <span data-i18n="header.sync.label" class="text-xs">数据</span>
+            <svg id="pin-icon-sync" class="hidden w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 01.354.146l4.95 4.95a.5.5 0 01-.707.707l-.71-.71-3.18 3.18a5.5 5.5 0 01-1.32 3.89.5.5 0 01-.708 0L5.12 9.5l-3.39 3.39a.5.5 0 01-.707-.708L4.414 8.79 1.025 5.4a.5.5 0 010-.707 5.5 5.5 0 013.89-1.32l3.18-3.18-.71-.71a.5.5 0 01.443-.86z"/></svg>
+          </button>
+
+          <div id="panel-pop-sync" class="popover-panel right-0 w-[320px] sm:w-[372px] p-4 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b" style="border-color: var(--border-hair);">
+              <div class="grid grid-cols-3 gap-1 p-0.5 rounded-full" style="background: var(--bg-subtle);">
+                <button type="button" id="dock-tab-save" data-action="dock-tab" data-tab="save" aria-pressed="true" data-i18n="dock.tab.save" class="px-3 py-1 rounded-full text-xs font-medium transition">存档码</button>
+                <button type="button" id="dock-tab-export" data-action="dock-tab" data-tab="export" aria-pressed="false" data-i18n="dock.tab.export" class="px-3 py-1 rounded-full text-xs font-medium transition">导出</button>
+                <button type="button" id="dock-tab-mahavivo" data-action="dock-tab" data-tab="mahavivo" aria-pressed="false" data-i18n="dock.tab.mahavivo" class="px-3 py-1 rounded-full text-xs font-medium transition">词表</button>
+              </div>
+              <button type="button" data-pin-toggle="sync" class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--track-bg); color: var(--text-sec);">
+                <span id="pin-badge-sync" data-i18n="popover.pin">固定</span>
+              </button>
+            </div>
+
+            <!-- Tab 1: Save Key -->
+            <div id="dock-panel-save" class="space-y-2.5">
+              <div class="flex items-center justify-between text-[11px]" style="color: var(--text-sec);">
+                <label for="save-key-input" data-i18n="dock.save.label">存档码（粘贴到其他设备可恢复进度）</label>
+              </div>
+              <input id="save-key-input" type="text" spellcheck="false" class="w-full font-mono-tech text-xs px-3 py-2 rounded-xl border outline-none" style="background: var(--bg-subtle); border-color: var(--border-hair); color: var(--text-main);" />
+              <div id="save-key-meta" class="font-mono-tech text-[11px]" style="color: var(--text-mute);"></div>
+              <div class="flex items-center gap-1.5 pt-0.5">
+                <button type="button" data-action="copy-save-key" data-i18n="dock.save.copyBtn" class="soft-chip flex-1 justify-center">复制</button>
+                <button type="button" data-action="import-save-key" data-i18n="dock.save.importBtn" class="soft-chip flex-1 justify-center">恢复</button>
+                <button type="button" id="btn-reset-progress" data-action="reset-progress" data-i18n="dock.save.resetBtn" class="soft-chip justify-center text-rose-500">清空进度</button>
+              </div>
+            </div>
+
+            <!-- Tab 2: Export Markdown -->
+            <div id="dock-panel-export" class="hidden space-y-2.5">
+              <div data-i18n="dock.export.title" class="text-[11px]" style="color: var(--text-sec);">Hazy / Gap 词单 (.md)</div>
+              <textarea id="export-markdown-box" readonly rows="5" aria-label="Markdown 词单" class="w-full font-mono-tech text-[11px] p-2.5 rounded-xl border outline-none resize-none leading-relaxed" style="background: var(--bg-subtle); border-color: var(--border-hair); color: var(--text-main);"></textarea>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-action="download-md" data-i18n="dock.export.downloadBtn" class="soft-chip flex-1 justify-center">下载 .md</button>
+                <button type="button" data-action="copy-md" data-i18n="dock.export.copyBtn" class="soft-chip flex-1 justify-center">复制文本</button>
+              </div>
+            </div>
+
+            <!-- Tab 3: Wordlist Sync & Local Upload -->
+            <div id="dock-panel-mahavivo" class="hidden space-y-2.5">
+              <button type="button" data-action="sync-online" data-i18n="dock.sync.onlineBtn" class="soft-chip w-full justify-center py-2">在线更新四套词表</button>
+              <label class="soft-chip w-full justify-center py-2 cursor-pointer">
+                <span data-i18n="dock.sync.localBtn">导入本地 .txt / .csv</span>
+                <input id="inp-mahavivo-upload" type="file" multiple accept=".txt,.csv,.tsv" class="hidden" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Capsule 5: Guide (?) -->
+        <div class="relative" id="wrap-pop-guide">
+          <button type="button" id="btn-pop-guide" class="nav-pill px-2.5" aria-expanded="false" aria-label="用法说明">
+            <span data-i18n="header.guide.label" class="text-xs font-mono-tech">?</span>
+          </button>
+
+          <div id="panel-pop-guide" class="popover-panel right-0 w-[292px] sm:w-[324px] p-4 space-y-2.5">
+            <div class="flex items-center justify-between pb-2 border-b" style="border-color: var(--border-hair);">
+              <span data-i18n="sop.title" class="text-xs font-medium" style="color: var(--text-sec);">日常用法</span>
+              <button type="button" data-pin-toggle="guide" class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--track-bg); color: var(--text-sec);">
+                <span id="pin-badge-guide" data-i18n="popover.pin">固定</span>
+              </button>
+            </div>
+            <div class="space-y-2 text-xs leading-relaxed" style="color: var(--text-sec);">
+              <p data-i18n="sop.step1">1. 认识词根点「整组 Safe」；单行按 1 / 2 / 3 标状态（标 Gap 自动进词篮），按空格听读音。</p>
+              <p data-i18n="sop.step2">2. 点底部词篮复制生词，发给 @gmw 造句聊天。</p>
+              <p data-i18n="sop.step3">3. 聊熟后点底部「测验」抽查，按 Esc 可随时收起。</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </header>
 
-  <!-- ==========================================================================
-       3-STEP DAILY SOP BAR & COLLAPSIBLE ACTION BASKET
-       ========================================================================== -->
-  <section class="bg-slate-800 text-slate-100 border-b border-slate-700">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
-      <div class="text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span data-i18n="sop.badge" class="font-mono-tech px-2 py-0.5 rounded bg-slate-700 text-slate-200 font-semibold">每日 30 分钟</span>
-        <span><strong data-i18n="sop.step1.title">① 筛选</strong><span data-i18n="sop.step1.desc">：认识词根直接点「🔘 整树 Safe」，拿不准点 Hazy / Gap</span></span>
-        <span class="text-slate-500">→</span>
-        <span><strong data-i18n="sop.step2.title">② 抽取</strong><span data-i18n="sop.step2.desc">：抽 12–15 个同场景生词复制去 @gmw 陪聊</span></span>
-        <span class="text-slate-500">→</span>
-        <span><strong data-i18n="sop.step3.title">③ 验证</strong><span data-i18n="sop.step3.desc">：60 秒盲测，一次过标 Safe、复测过记 Hazy</span></span>
+  <!-- Quiet Main Reading Canvas -->
+  <main id="main-workspace" class="max-w-3xl w-full mx-auto px-4 sm:px-6 pt-6 transition-all duration-200">
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5 px-1">
+      <div>
+        <div id="filter-summary-line" class="text-xs font-mono-tech" style="color: var(--text-mute);">加载中...</div>
+        <h1 id="canvas-scene-heading" class="text-xl sm:text-2xl font-semibold tracking-tight mt-0.5">Ch01</h1>
       </div>
-
-      <div class="flex flex-wrap items-center gap-2 shrink-0">
-        <button
-          onclick="drawSmartDailyBasket()"
-          data-i18n="sop.drawButton.label"
-          data-i18n-title="sop.drawButton.tooltip"
-          title="按派生树成串抽取 12–15 个同场景待学词装入实战篮"
-          class="btn-tactile px-3 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950"
-        >
-          🎯 从本章盲区抽 12–15 词入篮
-        </button>
-        <button
-          onclick="quickLaunchBasketGatekeeper()"
-          data-i18n="sop.verifyButton.label"
-          data-i18n-title="sop.verifyButton.tooltip"
-          class="btn-tactile px-3 py-1.5 rounded text-xs font-semibold bg-emerald-400 hover:bg-emerald-300 text-slate-950"
-          title="对当前实战篮做 60 秒穿插抽查（若篮为空则自动先抽 12–15 词）"
-        >
-          ⚡ 开始验证
-        </button>
-        <button
-          onclick="toggleBasketDrawer()"
-          aria-expanded="false"
-          id="btn-basket-drawer"
-          class="btn-tactile px-3 py-1.5 rounded text-xs font-medium bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 flex items-center gap-1.5"
-        >
-          <span data-i18n="sop.basketButton.label">🧺 今日实战篮</span>
-          <span id="basket-count-badge" class="font-mono-tech px-1.5 py-0.2 rounded bg-slate-900 text-amber-300 font-bold">0</span>
-        </button>
-        <button
-          onclick="toggleAffixDrawer()"
-          data-i18n="sop.affixButton.label"
-          class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 border border-slate-600"
-        >
-          📖 Ch00 词缀算子表
-        </button>
+      <div id="workspace-kbd-hint" data-i18n="workspace.kbdHint" class="text-[11.5px]" style="color: var(--text-mute);">
+        悬停词行按 1/2/3 标状态 · 空格听读音
       </div>
     </div>
 
-    <!-- Collapsible Daily Action Basket Drawer -->
-    <div id="daily-basket-drawer" class="hidden bg-slate-100 text-slate-900 border-t border-slate-300">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-3">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 data-i18n="basket.drawer.title" class="text-sm font-bold text-slate-900">🧺 今日实战（抽 12–15 词 · 组合为场景）</h2>
-            <p data-i18n="basket.drawer.subtitle" class="text-xs text-slate-600">先复制右侧口令去对话框或 NotebookLM 聊上 20 分钟，熟了回来点「⚡ 60 秒抽查验证」过一遍。</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button onclick="copyBasketPrompt()" data-i18n="basket.copyPrompt.label" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">
-              📋 复制 @gmw 场景陪聊包
-            </button>
-            <button onclick="openBasketGatekeeper()" data-i18n="basket.gatekeeper.label" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-600 shadow-sm">
-              ⚡ 60 秒抽查验证
-            </button>
-            <button onclick="completeDailyBasketBatch()" data-i18n="basket.directSafe.label" data-i18n-title="basket.directSafe.tooltip" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-200" title="跳过抽查，把篮里的词直接全部标为 Safe">
-              直接全标 Safe
-            </button>
-            <button onclick="clearDailyBasket()" data-i18n="basket.clear.label" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-600 hover:bg-slate-200">
-              清空
-            </button>
-          </div>
-        </div>
-
-        <div id="basket-word-chips" class="flex flex-wrap gap-1.5"></div>
-
-        <textarea
-          id="basket-prompt-textarea"
-          readonly
-          rows="7"
-          aria-label="今日实战篮对话口令"
-          class="w-full font-mono-tech text-xs p-3 rounded bg-white border border-slate-300 text-slate-800 focus:outline-none leading-relaxed"
-        ></textarea>
-      </div>
-    </div>
-
-    <!-- Collapsible Chapter 00 36 Affix Operators Reference Drawer -->
-    <div id="affix-cheat-drawer" class="hidden bg-white text-slate-900 border-t border-slate-300">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
-        <div class="flex items-center justify-between mb-2">
-          <h2 data-i18n="affix.drawer.title" class="text-sm font-bold text-slate-900">📖 Chapter 00｜36 个高频词缀算子速查表（方向 / 否定 / 词性转换）</h2>
-          <button onclick="toggleAffixDrawer()" data-i18n="affix.drawer.close" class="text-xs font-mono-tech text-slate-500 hover:text-slate-800">[关闭 ×]</button>
-        </div>
-        <div class="max-h-64 overflow-y-auto border border-slate-200 rounded">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-100 text-slate-700 sticky top-0">
-              <tr>
-                <th class="py-1.5 px-2.5">类别</th>
-                <th class="py-1.5 px-2.5">算子</th>
-                <th class="py-1.5 px-2.5">核心语义变换</th>
-                <th class="py-1.5 px-2.5">典型派生示例</th>
-              </tr>
-            </thead>
-            <tbody>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">re-</td><td class="py-1.5 px-2.5 text-slate-700">向后；再次 (back, again)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">retract (撤回), rebuild (重建), reflect (反射/反思)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">pre-</td><td class="py-1.5 px-2.5 text-slate-700">在前；预先 (before)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">predict (预测), preliminary (初步的), prevent (预防)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">pro-</td><td class="py-1.5 px-2.5 text-slate-700">向前；赞成 (forward, forth)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">promote (促进/晋升), prospect (前景), propel (推进)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">sub- (suc-/sup-)</td><td class="py-1.5 px-2.5 text-slate-700">在下；次级 (under, below)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">submit (提交/屈服), subtract (减去), suppress (压制)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">super- / sur-</td><td class="py-1.5 px-2.5 text-slate-700">在上；超越 (above, over)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">supervise (监督), surpass (超越), surplus (盈余)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">trans-</td><td class="py-1.5 px-2.5 text-slate-700">跨越；转换 (across, beyond)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">transform (转换), transmit (传输), transcend (超越)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">inter-</td><td class="py-1.5 px-2.5 text-slate-700">在…之间；相互 (between, among)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">interfere (干扰), interact (交互), interval (间隔)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">ex- / e-</td><td class="py-1.5 px-2.5 text-slate-700">向外；前任 (out, out of)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">extract (提取), exclude (排除), emit (发射/散发)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">in- / im- (向内)</td><td class="py-1.5 px-2.5 text-slate-700">向内；进入 (in, into)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">inspect (检查), import (进口/导入), impose (强加)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">ad- (ac-/ap-/at-)</td><td class="py-1.5 px-2.5 text-slate-700">朝向；加强 (to, toward)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">attract (吸引), approach (接近), adjust (校准)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">ab- / abs-</td><td class="py-1.5 px-2.5 text-slate-700">离开；偏离 (away from)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">abstract (抽象的), abnormal (异常的), absent (缺席的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">con- / com- / col-</td><td class="py-1.5 px-2.5 text-slate-700">共同；全部 (together, thoroughly)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">contract (收缩/合同), compile (编译/汇编), collapse (坍塌)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">de-</td><td class="py-1.5 px-2.5 text-slate-700">向下；去除；反转 (down, away)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">derive (源于), depress (压抑), decode (解码)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">per-</td><td class="py-1.5 px-2.5 text-slate-700">贯穿；彻底 (through, thoroughly)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">persist (持续), penetrate (穿透), permanent (永久的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">circum-</td><td class="py-1.5 px-2.5 text-slate-700">环绕；周围 (around)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">circumstance (环境/境况), circuit (回路), circulate (循环)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">A. 方向与空间位置算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">para-</td><td class="py-1.5 px-2.5 text-slate-700">在旁；辅助；平行 (beside, parallel)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">parallel (平行的), parameter (参数), paradox (悖论)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">un-</td><td class="py-1.5 px-2.5 text-slate-700">不；解开动作 (not, reverse)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">uncertain (不确定的), unlock (解锁), unprecedented (史无前例的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">dis-</td><td class="py-1.5 px-2.5 text-slate-700">分开；否定；取消 (apart, not)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">distract (分心), dismiss (解散/驳回), disclose (披露)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">in- / im- / il- / ir-</td><td class="py-1.5 px-2.5 text-slate-700">不；无 (not)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">inevitable (必然的), irregular (不规则的), illiterate (文盲的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">non-</td><td class="py-1.5 px-2.5 text-slate-700">非；无 (not, absence of)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">nonsense (废话), nonprofit (非营利的), nonverbal (非语言的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">contra- / counter-</td><td class="py-1.5 px-2.5 text-slate-700">反对；逆向 (against)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">contradict (反驳/矛盾), counteract (抵消), counterpart (对应方)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">anti-</td><td class="py-1.5 px-2.5 text-slate-700">抗；防；反 (against, opposite)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">anticipate (预期/先于行动), antibiotic (抗生素), anxiety-free</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">mis-</td><td class="py-1.5 px-2.5 text-slate-700">错误；不当 (wrongly, badly)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">mislead (误导), misinterpret (误解), misfortune (不幸)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">mal-</td><td class="py-1.5 px-2.5 text-slate-700">坏；恶；失调 (bad, ill)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">malfunction (故障), malnutrition (营养不良), malicious (恶意的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">over-</td><td class="py-1.5 px-2.5 text-slate-700">过度；越过；覆盖 (excessive, above)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">override (强制覆盖), overwhelm (压倒), overlook (忽视/俯瞰)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">B. 否定、反转与程度算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">under-</td><td class="py-1.5 px-2.5 text-slate-700">不足；在下 (insufficient, beneath)</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">underestimate (低估), undergo (经历), underlying (底层的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-tion / -sion</td><td class="py-1.5 px-2.5 text-slate-700">名词：动作过程或结果</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">extraction (提取), regulation (调节/法规), tension (张力)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ity / -ty</td><td class="py-1.5 px-2.5 text-slate-700">名词：抽象性质或状态</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">stability (稳定性), ambiguity (模糊性), capacity (容量)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ment</td><td class="py-1.5 px-2.5 text-slate-700">名词：行为结果或手段</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">adjustment (调整), commitment (承诺/投入), fragment (碎片)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ance / -ence</td><td class="py-1.5 px-2.5 text-slate-700">名词：状态、性质或持续行为</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">persistence (持久化/坚持), reluctance (勉强), accordance (一致)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ive</td><td class="py-1.5 px-2.5 text-slate-700">形容词/名词：有…倾向或功能的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">compulsive (强迫的), incentive (激励), perspective (视角)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-able / -ible</td><td class="py-1.5 px-2.5 text-slate-700">形容词：可被…的；具备…能力的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">sensible (明智的), vulnerable (脆弱的), inevitable (不可避免的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ous / -ious</td><td class="py-1.5 px-2.5 text-slate-700">形容词：充满…的；具有…特征的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">ambiguous (模棱两可的), tedious (冗长乏味的), rigorous (严密的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-al / -ial</td><td class="py-1.5 px-2.5 text-slate-700">形容词/名词：属于…的；过程名词</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">structural (结构的), manual (手动的), proposal (提案)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ate</td><td class="py-1.5 px-2.5 text-slate-700">动词/形容词：使成为…；具有…状态的</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">regulate (调节), fluctuate (波动), deliberate (深思熟虑的)</td></tr>
-<tr class="border-t border-slate-200"><td class="py-1.5 px-2.5 text-slate-500">C. 词性转换后缀算子</td><td class="py-1.5 px-2.5 font-mono-tech font-bold text-slate-900">-ize / -ise</td><td class="py-1.5 px-2.5 text-slate-700">动词：使…化；执行某处理</td><td class="py-1.5 px-2.5 font-mono-tech text-slate-600">normalize (归一化), synchronize (同步), prioritize (排优先级)</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==========================================================================
-       12 SCENE CHAPTERS MATRIX + FILTER TOOLBAR
-       ========================================================================== -->
-  <section class="bg-white border-b border-slate-300">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
-      <div id="scene-chapters-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2"></div>
-
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 mt-3 pt-2.5 border-t border-slate-200">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button id="btn-scene-all" data-i18n="toolbar.sceneAll" aria-pressed="false" onclick="setActiveScene('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            总览
-          </button>
-          <span class="text-slate-300">|</span>
-          <button id="btn-status-all" data-i18n="toolbar.statusAll" aria-pressed="true" onclick="setStatusFilter('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            全状态
-          </button>
-          <button id="btn-status-unchecked" aria-pressed="false" onclick="setStatusFilter('UNCHECKED')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            <span data-i18n="toolbar.statusUnchecked">仅未盘点</span> (<span id="count-unchecked-pill">0</span>)
-          </button>
-          <button id="btn-status-issues" aria-pressed="false" onclick="setStatusFilter('ISSUES')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            <span data-i18n="toolbar.statusIssues">仅 🟡🔴</span> (<span id="count-issues-pill">0</span>)
-          </button>
-          <button id="btn-status-scars" aria-pressed="false" onclick="setStatusFilter('SCARS')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            <span data-i18n="status.miss">⚡ Miss</span> (<span id="count-scars-pill">0</span>)
-          </button>
-          <span class="text-slate-300">|</span>
-          <button id="btn-kind-all" data-i18n="toolbar.kindAll" aria-pressed="true" onclick="setTreeKindFilter('ALL')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            全部词簇
-          </button>
-          <button id="btn-kind-root" data-i18n="toolbar.kindRoot" aria-pressed="false" onclick="setTreeKindFilter('ROOT_ONLY')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            🧬 仅派生树
-          </button>
-          <button id="btn-kind-native" data-i18n="toolbar.kindNative" aria-pressed="false" onclick="setTreeKindFilter('NATIVE_ONLY')" class="btn-tactile px-2.5 py-1.5 rounded text-xs border">
-            💬 仅原生簇
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="btn-boss-guard-toggle" aria-pressed="true" data-i18n-title="toolbar.bossGuard.tooltip" onclick="toggleTreeBossGuard()" class="btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-800" title="开启后：满 6 词的派生树点「整树 Safe」会先抽 3 个词防手滑">
-            🛡️ 词簇守门: 开
-          </button>
-          <button id="btn-blind-meaning" aria-pressed="false" onclick="toggleBlindMeaningMode()" class="btn-tactile px-3 py-1.5 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100">
-            👁️ <span id="label-blind-meaning" data-i18n="toolbar.blindMeaning.hide">遮罩中文自测</span>
-          </button>
-          <div class="inline-flex rounded border border-slate-300 bg-white p-0.5">
-            <button id="btn-mode-tree" data-i18n="toolbar.viewTree" aria-pressed="true" onclick="setViewMode('TREE')" class="btn-tactile px-3 py-1 rounded text-xs">
-              🌳 派生树看板
-            </button>
-            <button id="btn-mode-focus" data-i18n="toolbar.viewFocus" aria-pressed="false" onclick="setViewMode('FOCUS')" class="btn-tactile px-3 py-1 rounded text-xs">
-              ⚡ 单卡快刷
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==========================================================================
-       MAIN WORKSPACE: DERIVATIVE TREE CARDS OR FOCUS CARD
-       ========================================================================== -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5 text-xs text-slate-600 font-mono-tech">
-      <div id="filter-summary-line">加载场景派生树中...</div>
-      <div data-i18n="workspace.sharedLedgerHint" class="hidden sm:block text-slate-500">四六级与托福共用同一份进度 · 标过 Safe 的词换词库不用重刷</div>
-    </div>
+    <div id="view-ch00-container" class="hidden space-y-4"></div>
 
     <div id="view-tree-wrapper">
-      <div id="view-tree-container" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5"></div>
-      <div id="tree-load-more-box" class="hidden text-center mt-5">
-        <button id="btn-load-more-trees" onclick="loadMoreTrees()" class="btn-tactile px-5 py-2 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 shadow-sm">
-          展开更多词簇
+      <div id="view-tree-container" class="grid grid-cols-1 gap-4"></div>
+      <div id="tree-load-more-box" class="hidden text-center mt-6">
+        <button type="button" id="btn-load-more-trees" data-action="load-more-trees" class="soft-chip px-5 h-8 text-xs">
+          加载更多
         </button>
       </div>
     </div>
 
     <div id="view-focus-container" class="hidden max-w-2xl mx-auto"></div>
 
-    <div id="empty-state-box" class="hidden bg-white border border-slate-300 rounded-lg p-10 text-center max-w-lg mx-auto my-6">
-      <div data-i18n="workspace.empty.title" class="text-sm font-semibold text-slate-800">当前筛选条件下没有待显示的词簇</div>
-      <p data-i18n="workspace.empty.subtitle" class="text-xs text-slate-500 mt-1.5">可以切换其他场景章，或重置筛选查看全部词簇。</p>
-      <div class="mt-4 flex justify-center gap-2">
-        <button onclick="resetFilters()" data-i18n="workspace.empty.resetBtn" class="btn-tactile px-3.5 py-1.5 rounded text-xs font-medium bg-slate-800 text-white hover:bg-slate-700">
-          重置筛选
+    <div id="empty-state-box" class="hidden root-sheet p-10 text-center max-w-lg mx-auto my-6 space-y-2.5">
+      <div data-i18n="workspace.empty.title" class="text-sm font-semibold">当前筛选下没有词条</div>
+      <p data-i18n="workspace.empty.subtitle" class="text-xs" style="color: var(--text-mute);">可切换章节或恢复全部状态。</p>
+      <div class="pt-2">
+        <button type="button" data-action="reset-filters" data-i18n="workspace.empty.resetBtn" class="soft-chip px-4">
+          恢复全部
         </button>
       </div>
     </div>
   </main>
 
-  <!-- ==========================================================================
-       BACKUP & WORDLIST SYNC DOCK
-       ========================================================================== -->
-  <footer id="engineering-dock" class="bg-white border-t border-slate-300 mt-8">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200">
-        <div>
-          <h2 data-i18n="dock.header.title" class="text-sm font-bold text-slate-900">🛠️ 进度备份与词库</h2>
-          <p data-i18n="dock.header.subtitle" class="text-xs text-slate-500 mt-0.5">复制存档码跨设备恢复进度、导出 Markdown 记录，或手动导入词表文件</p>
-        </div>
-        <div class="flex flex-wrap gap-1.5">
-          <button id="dock-tab-save" data-i18n="dock.tab.save" aria-pressed="true" onclick="setActiveDockTab('save')" class="btn-tactile px-3 py-1.5 rounded text-xs border">🔑 存档码</button>
-          <button id="dock-tab-export" data-i18n="dock.tab.export" aria-pressed="false" onclick="setActiveDockTab('export')" class="btn-tactile px-3 py-1.5 rounded text-xs border">📤 导出记录 (.md)</button>
-          <button id="dock-tab-mahavivo" data-i18n="dock.tab.mahavivo" aria-pressed="false" onclick="setActiveDockTab('mahavivo')" class="btn-tactile px-3 py-1.5 rounded text-xs border">☁️ 词表同步</button>
-        </div>
-      </div>
+  <!-- Bottom Dynamic Island: Empty Pill -> Active Basket Pill -> Hover/Pinned Tray -> Upward-Growing Gatekeeper -->
+  <div class="dynamic-island-wrap" id="island-wrap">
+    <div id="dynamic-island" class="dynamic-island rounded-[26px]" style="width: 264px;">
 
-      <!-- TAB 1: SAVE KEY -->
-      <div id="dock-panel-save" class="pt-4">
-        <div class="bg-slate-50 border border-slate-300 rounded-lg p-4">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2.5">
-            <label for="save-key-input" data-i18n="dock.save.label" class="text-xs font-semibold text-slate-800">
-              进度存档码（复制到其他设备粘贴即可恢复）
-            </label>
-            <span id="save-key-meta" class="font-mono-tech text-[11px] text-slate-500"></span>
-          </div>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input id="save-key-input" type="text" spellcheck="false" class="flex-1 font-mono-tech text-xs px-3 py-2 rounded bg-white border border-slate-300 text-slate-800 focus:outline-none focus:border-slate-600" />
-            <button onclick="copySaveKey()" data-i18n="dock.save.copyBtn" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-slate-800 text-white hover:bg-slate-700 whitespace-nowrap">复制存档码</button>
-            <button onclick="importSaveKeyFromInput()" data-i18n="dock.save.importBtn" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 whitespace-nowrap">导入恢复</button>
-            <button id="btn-reset-progress" data-i18n="dock.save.resetBtn" onclick="handleResetProgressClick()" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-red-300 text-red-700 hover:bg-red-50 whitespace-nowrap">重置当前词包</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 2: DIAGNOSTIC MARKDOWN -->
-      <div id="dock-panel-export" class="hidden pt-4">
-        <div class="bg-slate-50 border border-slate-300 rounded-lg p-4">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
-            <div>
-              <h3 data-i18n="dock.export.title" class="text-xs font-semibold text-slate-800">盲区与夹生词汇总（.md）</h3>
-              <p data-i18n="dock.export.subtitle" class="text-[11px] text-slate-500">可导出 `.md` 存入 NotebookLM 留档；平时对话练词直接用顶部的实战篮更顺手。</p>
+      <!-- Upward-Growing Gatekeeper Verification Panel (Replaces Full-Screen Dark Modal) -->
+      <div
+        id="gatekeeper-modal"
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="gk-header-title"
+        class="hidden px-5 pt-4 pb-4 space-y-3"
+      >
+        <div id="gk-card-shell" class="space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h2 id="gk-header-title" data-i18n="gatekeeper.basket.title" class="text-sm font-semibold text-white">词篮抽查</h2>
+                <span id="gk-combo-pill" class="hidden"></span>
+              </div>
+              <p id="gk-header-sub" class="text-[11px] font-mono-tech text-slate-400 mt-0.5"></p>
             </div>
-            <div class="flex items-center gap-2">
-              <button onclick="downloadDiagnosticMarkdown()" data-i18n="dock.export.downloadBtn" class="btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-100">💾 下载 .md</button>
-              <button onclick="copyDiagnosticPayload()" data-i18n="dock.export.copyBtn" class="btn-tactile px-4 py-2 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">📋 复制内容</button>
-            </div>
-          </div>
-          <textarea id="export-markdown-box" readonly rows="9" aria-label="Markdown 汇总内容" class="w-full font-mono-tech text-xs p-3 rounded bg-white border border-slate-300 text-slate-800 focus:outline-none leading-relaxed"></textarea>
-        </div>
-      </div>
 
-      <!-- TAB 3: MAHAVIVO SOURCE SYNC & LOCAL UPLOAD -->
-      <div id="dock-panel-mahavivo" class="hidden pt-4">
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="bg-slate-50 border border-slate-300 rounded-lg p-4 space-y-2.5">
-            <h3 data-i18n="dock.sync.onlineTitle" class="text-xs font-semibold text-slate-800">方式 A｜在线同步 mahavivo/english-wordlists 四套词表</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              从公开镜像拉取 <code class="font-mono-tech bg-slate-200 px-1 rounded">CET4_edited.txt</code>、<code class="font-mono-tech bg-slate-200 px-1 rounded">CET6_edited.txt</code>、<code class="font-mono-tech bg-slate-200 px-1 rounded">TOEFL.txt</code> 与 <code class="font-mono-tech bg-slate-200 px-1 rounded">TOEFL_delete_CET4+6.txt</code>，按 12 个场景编译后缓存在本地浏览器。
-            </p>
-            <div class="pt-1">
-              <button onclick="syncAllMahavivoWordlists(true)" data-i18n="dock.sync.onlineBtn" class="btn-tactile px-4 py-2 rounded text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700">
-                ☁️ 重新拉取四套词表
-              </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="inline-flex rounded-full p-0.5 bg-white/10 text-[11px]">
+                <button type="button" id="gk-mode-choose_meaning" data-gk-action="mode" data-mode="choose_meaning" aria-pressed="true" data-i18n="gatekeeper.mode.chooseMeaning" class="px-2 py-0.5 rounded-full transition">选义</button>
+                <button type="button" id="gk-mode-choose_word" data-gk-action="mode" data-mode="choose_word" aria-pressed="false" data-i18n="gatekeeper.mode.chooseWord" class="px-2 py-0.5 rounded-full transition">选词</button>
+                <button type="button" id="gk-mode-cloze_spell" data-gk-action="mode" data-mode="cloze_spell" aria-pressed="false" data-i18n="gatekeeper.mode.clozeSpell" class="px-2 py-0.5 rounded-full transition">拼写</button>
+              </div>
+              <button type="button" id="gk-boss-bypass-btn" data-gk-action="bypass" data-i18n="gatekeeper.boss.bypassBtn" class="hidden text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition">直接标 Safe</button>
+              <button type="button" id="gk-sound-btn" data-gk-action="sound" aria-pressed="true" class="text-[11px] px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition" aria-label="开关声音">音</button>
+              <button type="button" data-gk-action="close" data-i18n="gatekeeper.close.label" class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 transition">收起 (Esc)</button>
             </div>
           </div>
 
-          <div class="bg-slate-50 border border-slate-300 rounded-lg p-4 space-y-2.5">
-            <h3 data-i18n="dock.sync.localTitle" class="text-xs font-semibold text-slate-800">方式 B｜导入本地词表文件（自动识别 UTF-8 / GB18030）</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              离线时可多选拖入下载好的 <code class="font-mono-tech bg-slate-200 px-1 rounded">CET4_edited.txt</code> 等原文件（或导出的 TXT / CSV 词单，单文件不超过 10 MB），按文件名匹配对应难度层并归入场景词簇。
-            </p>
-            <div class="pt-1">
-              <label class="btn-tactile inline-block cursor-pointer px-4 py-2 rounded text-xs font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100">
-                <span data-i18n="dock.sync.localBtn">📂 选择本地 .txt / .csv 词表文件</span>
-                <input type="file" multiple accept=".txt,.csv,.tsv" class="hidden" onchange="handleMahavivoFilesUpload(event)" />
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </footer>
-
-  <!-- ==========================================================================
-       V4 GATEKEEPER MODAL: INTERLEAVED RETEST & DUAL-LAYER ARMOR BAR
-       ========================================================================== -->
-  <div
-    id="gatekeeper-modal"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="gk-header-title"
-    class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
-  >
-    <div id="gk-card-shell" class="bg-white border-2 border-slate-300 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden transition-shadow duration-150">
-      <div class="bg-slate-900 text-slate-100 px-4 sm:px-5 py-3.5 border-b border-slate-800">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <div class="flex items-center gap-2">
-              <h2 id="gk-header-title" data-i18n="gatekeeper.basket.title" class="text-sm sm:text-base font-bold tracking-tight">⚡ 今日实战抽查</h2>
-              <span id="gk-combo-pill" class="hidden"></span>
+            <div class="flex items-center justify-between text-[11px] font-mono-tech text-slate-400 mb-1">
+              <span id="gk-armor-label">剩余 0 / 0</span>
+              <span data-i18n="gatekeeper.armor.legend">一次过 Safe · 复测过 Hazy · 未过 Gap</span>
             </div>
-            <p id="gk-header-sub" class="text-[11px] font-mono-tech text-slate-400 mt-0.5">准备抽查题目...</p>
+            <div class="relative w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div id="gk-armor-trail" style="width:100%" class="gk-armor-trail absolute inset-y-0 left-0 bg-white/40 rounded-full"></div>
+              <div id="gk-armor-front" style="width:100%" class="gk-armor-front relative h-full bg-emerald-400 rounded-full"></div>
+            </div>
+          </div>
+
+          <div id="gk-body" class="pt-0.5"></div>
+        </div>
+      </div>
+
+      <!-- Hover-Preview / Click-Pinned Basket Tray -->
+      <div id="daily-basket-drawer" class="hidden px-4 pt-3.5 pb-2.5 border-b" style="border-color: rgba(255,255,255,0.1);">
+        <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+          <div class="flex items-center gap-2">
+            <span data-i18n="basket.tray.title" class="text-xs font-medium text-slate-200">生词篮</span>
+            <button type="button" id="btn-island-pin-toggle" class="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-slate-300">固定</button>
           </div>
           <div class="flex items-center gap-1.5">
-            <button id="gk-boss-bypass-btn" data-i18n="gatekeeper.boss.bypassBtn" onclick="bypassTreeBossAndMarkSafe()" class="hidden btn-tactile px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
-              跳过抽查直接放行
-            </button>
-            <button id="gk-sound-btn" aria-pressed="true" onclick="toggleSoundEnabled()" class="btn-tactile px-2.5 py-1 rounded text-[11px] font-mono-tech bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
-              🔊 音效开
-            </button>
-            <button onclick="closeGatekeeperModal()" aria-label="关闭抽查弹窗" data-i18n-title="gatekeeper.close.tooltip" class="btn-tactile px-2.5 py-1 rounded text-xs font-mono-tech bg-slate-800 hover:bg-red-700 text-slate-300 hover:text-white border border-slate-700" title="关闭 (Esc)">
-              ✕
-            </button>
+            <button type="button" data-action="copy-basket-prompt" data-i18n="basket.copyPrompt.label" class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-100 transition">复制 @gmw</button>
+            <button type="button" data-action="basket-all-safe" data-i18n="basket.directSafe.label" class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition">全标 Safe</button>
+            <button type="button" data-action="basket-clear" data-i18n="basket.clear.label" class="text-[11px] px-2 py-1 rounded-full bg-white/5 hover:bg-rose-500/25 text-slate-300 hover:text-rose-200 transition">清空</button>
           </div>
         </div>
-
-        <div class="mt-3">
-          <div class="flex items-center justify-between text-[11px] font-mono-tech text-slate-300 mb-1">
-            <span id="gk-armor-label">待破盲区护甲 0 / 0 块</span>
-            <span data-i18n="gatekeeper.armor.legend" class="text-slate-400">一次过→🔘 Safe ｜ 复测过→🟡 Hazy ｜ 再错→🔴 Gap</span>
-          </div>
-          <div class="relative w-full h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
-            <div id="gk-armor-trail" style="width:100%" class="gk-armor-trail absolute inset-y-0 left-0 bg-white/80 rounded-full"></div>
-            <div id="gk-armor-front" style="width:100%" class="gk-armor-front relative h-full bg-emerald-400 rounded-full"></div>
-          </div>
-        </div>
+        <div id="basket-word-chips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto py-0.5"></div>
+        <textarea id="basket-prompt-textarea" readonly class="hidden" aria-hidden="true"></textarea>
       </div>
 
-      <div class="bg-slate-100 px-4 sm:px-5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
-        <span data-i18n="gatekeeper.mode.label" class="text-[11px] font-mono-tech text-slate-500">题型：</span>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button id="gk-mode-choose_meaning" aria-pressed="true" data-i18n="gatekeeper.mode.chooseMeaning" onclick="setGatekeeperAnswerMode('choose_meaning')" class="btn-tactile px-2.5 py-1 rounded text-xs border">
-            看词选义
+      <!-- Primary Morphing Pill Bar -->
+      <div id="island-bar" class="h-[46px] px-3.5 flex items-center justify-between gap-2 cursor-pointer select-none">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="island-dot" class="geo-dot" style="background:#64748b;"></span>
+          <span id="basket-count-badge" class="text-xs font-medium whitespace-nowrap">词篮 0</span>
+          <span id="island-preview-words" class="text-xs text-slate-400 truncate hidden sm:inline"></span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="btn-island-draw" data-action="draw-basket" class="h-7 px-3 rounded-full text-xs font-medium text-white transition whitespace-nowrap" style="background: rgba(255,255,255,0.13);">
+            抽 12 词
           </button>
-          <button id="gk-mode-choose_word" aria-pressed="false" data-i18n="gatekeeper.mode.chooseWord" onclick="setGatekeeperAnswerMode('choose_word')" class="btn-tactile px-2.5 py-1 rounded text-xs border">
-            看义选词（同根辨析）
-          </button>
-          <button id="gk-mode-cloze_spell" aria-pressed="false" data-i18n="gatekeeper.mode.clozeSpell" onclick="setGatekeeperAnswerMode('cloze_spell')" class="btn-tactile px-2.5 py-1 rounded text-xs border">
-            ⌨️ 词根骨架拼写
+          <button type="button" id="btn-island-verify" data-action="verify-basket" class="hidden h-7 px-3 rounded-full text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition inline-flex items-center gap-1 whitespace-nowrap">
+            <svg class="w-3 h-3" viewBox="0 0 12 12"><path d="M6.8 1L2.2 6.8h3.3L4.8 11l5-5.8H6.5L6.8 1z" fill="currentColor"/></svg>
+            <span data-i18n="basket.verify.btn">测验</span>
           </button>
         </div>
       </div>
 
-      <div id="gk-body" class="p-4 sm:p-6 bg-white"></div>
     </div>
   </div>
 

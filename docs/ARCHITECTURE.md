@@ -1,22 +1,22 @@
-# V4 结构说明与手工修改指南
+# V4 文件说明与修改位置
 
-## 1. 目录与数据流向
+## 1. 文件分工
 
 ```text
-assets/config.js       ──► 集中管理全站文案 (copy) 与规则参数 (rules)，内置独立默认表兜底
-assets/seed_data.js    ──► 预置 12 个场景定义、135 个核心词根表与 7,810 条合并考纲词
-assets/compiler.js     ──► 把词条按「核心词根树 -> 同源词干族 -> 场景原生微簇」分入 12 章
-assets/gatekeeper.js   ──► 60 秒穿插抽查、词簇守门、三级词典发音与答题合成音效
-assets/app.js          ──► 页面状态、事件委托、单行快速刷新与本地存储同步
-assets/codec.js        ──► CET4V2: 2-bit Base64 进度存档码编解码（带 1 字节校验和）
-assets/styles.css      ──► 基础排版、掉血护甲过渡动画与黑暗模式配色
-scripts/build_mahavivo_packs.py ──► 可选离线工具：拉取上游词表并更新 seed_data.js
+assets/config.js       页面文字 (copy)、36 个常用词缀表与运行参数 (rules)
+assets/seed_data.js    12 个章节信息、135 个词根表与 7,810 条合并考纲词
+assets/compiler.js     将词条归入词根组、同词干组与短词组
+assets/gatekeeper.js   底部抽查面板、词典读音与按键音效
+assets/app.js          顶栏气泡、词行状态更新、快捷键与本地存储
+assets/codec.js        CET4V2: 2-bit Base64 存档码编解码
+assets/styles.css      单栏/双栏样式、圆点图标、深色模式与过渡动画
+scripts/build_mahavivo_packs.py  离线拉取上游词表并生成 seed_data.js
 ```
 
-## 2. 日常改哪里最快
+## 2. 常见修改位置
 
-- **改标题、按钮文字、悬停提示或状态名（Safe / Hazy / Gap / Miss）**：打开 `assets/config.js`，改 `copy` 对应键的字符串。
-- **改实战篮每次抽几个词、复测隔几题、守门抽几题、美音或英音**：打开 `assets/config.js`，改 `rules` 对应键的数值或选项。
-- **改 12 个场景章节的名称或推荐聊天话题**：打开 `assets/seed_data.js` 顶部的 `window.SCENE_CHAPTERS_META`。
-- **把某个词根挪去别的章节**：改 `assets/seed_data.js` 里 `window.ROOTS_META_135` 对应词根的 `sceneId`。
-- **调黑暗模式颜色**：打开 `assets/styles.css` 下半部分的 `html.dark` 区块。
+- **改界面文字、提示或状态名（Safe / Hazy / Gap / Miss）**：改 `assets/config.js` 里的 `copy`。
+- **改抽词数量、默认单双栏、复测间隔或美英口音**：改 `assets/config.js` 里的 `rules`。
+- **改 `Ch00` 词缀表内容**：改 `assets/config.js` 里的 `CH00_AFFIX_GROUPS`。
+- **改 12 个章节标题或聊天话题**：改 `assets/seed_data.js` 顶部的 `window.SCENE_CHAPTERS_META`。
+- **调整深浅色背景和边框颜色**：改 `assets/styles.css` 顶部的 `:root` 和 `html.dark` 变量。

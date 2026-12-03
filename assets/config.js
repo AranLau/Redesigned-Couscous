@@ -1,192 +1,180 @@
 /* ============================================================================
-   Redesigned-Couscous · V4 配置与文案中心 (assets/config.js)
-   结构参考 DeepSeek Harness (DSH)：点分命名空间字典 (copy) + 校验型运行参数 (rules)
+   Redesigned-Couscous · V4 配置文件 (assets/config.js)
+   结构参考 DeepSeek Harness (DSH)：文案表 (copy) + 校验参数 (rules)
 
-   【手工修改说明（平时只改 APP_CONFIG 花括号里的内容即可）】
-   1. 改界面文字或悬停提示：在 copy 里按名称找到对应项，修改引号内的文字。
-   2. 改抽词数量、口音或默认开关：在 rules 里修改冒号后的数值或布尔值（true / false）。
-   3. 自动数字联动：copy 里的 {gateMin}、{gateMax}、{retestGap}、{treeBossCount} 等占位符，
-      会自动填入 rules 里的当前数值，改一处即可同步全站按钮。
-   4. 独立兜底保护：底部内置了一份只读默认表，即使误删某项或填错范围，也会自动回退默认值。
+   修改说明：
+   1. 改文字：直接在 APP_CONFIG.copy 里改引号内的内容。
+   2. 改参数：在 APP_CONFIG.rules 里改数字、布尔值或口音 ("us" / "uk")。
+   3. 兜底：若误删某条配置或填错范围，运行时会自动回退到内置默认值。
    ============================================================================ */
 
 var BUILTIN_DEFAULT_COPY = {
-  // A. 全局、顶栏与四态标签（app.* / status.* / header.*）
+  // A. 全局与顶栏胶囊
   "app.version": "V4",
   "app.pageTitle": "Redesigned-Couscous 重设过的超级古斯米",
-  "status.verifiedPrefix": "已盘点",
-  "status.safe": "🔘 Safe",
-  "status.hazy": "🟡 Hazy",
-  "status.gap": "🔴 Gap",
-  "status.miss": "⚡ Miss",
-  "header.brand.title": "Cybernetic Vocab Triage",
-  "header.brand.versionTooltip": "当前版本 {version}：支持 config.js 集中配置、词典真人发音与穿插抽查",
-  "header.deck.ariaLabel": "选择难度词库",
-  "header.deck.cet4": "📗 Lv.1 四级考纲全集 (CET4_edited.txt)",
-  "header.deck.cet6": "📘 Lv.2 六级考纲进阶 (CET6_edited.txt)",
-  "header.deck.toefl": "📙 Lv.3 托福考纲全集 (TOEFL.txt)",
-  "header.deck.toeflPure": "🔥 Lv.4 纯托福核心攻关 (TOEFL_delete_CET4+6.txt)",
-  "header.delta.cet6": "✨ 仅看六级净增词",
-  "header.delta.toefl": "✨ 仅看托福净增词",
-  "header.source.loading": "☁️ 正在拉取词库...",
-  "header.source.baked": "✅ 全量词库 · {count} 词",
-  "header.source.local": "📂 本地词表 · {count} 词",
-  "header.source.seed": "📦 内置词库 ({count} 词) · 点此同步全量",
-  "header.scars.tooltip": "抽查答错或看过提示的词（答对后仍保留橙标提醒，点击词条橙标可手动清除）",
-  "header.sound.on": "🔊 音效",
-  "header.sound.off": "🔇 静音",
-  "header.sound.tooltip": "开关答题音效与自动跟读（静音时点词条 🔊 仍可试听读音）",
-  "header.theme.ariaLabel": "色调模式",
-  "header.theme.tooltip": "切换明亮 / 黑暗 / 跟随系统主题",
+  "status.verifiedPrefix": "已看",
+  "status.safe": "Safe",
+  "status.hazy": "Hazy",
+  "status.gap": "Gap",
+  "status.miss": "Miss",
+  "popover.pin": "固定",
+  "popover.pinned": "已固定",
+
+  "header.brand.title": "Redesigned-Couscous",
+  "header.brand.versionTooltip": "版本 {version}",
+  "header.deck.ariaLabel": "选择词库",
+  "header.deck.cet4": "四级 (4,531)",
+  "header.deck.cet6": "六级 (2,219)",
+  "header.deck.toefl": "托福 (4,510)",
+  "header.deck.toeflPure": "托福独有 (1,520)",
+  "header.delta.cet6": "只看六级新增词",
+  "header.delta.toefl": "只看托福新增词",
+  "header.delta.hint": "隐藏低级别词库里已有的词",
+  "header.source.loading": "正在更新词表...",
+  "header.source.baked": "词表 {count} 词",
+  "header.source.local": "本地词表 {count} 词",
+  "header.source.seed": "内置词表 {count} 词",
+
+  "header.chapter.ch00Title": "Ch00 · 常用词缀表",
+  "header.chapter.ch00Sub": "36 个常用前缀与词性后缀",
+  "header.chapter.allTitle": "全部章节",
+  "header.view.label": "视图",
+  "header.sync.label": "数据",
+  "header.guide.label": "?",
+
+  // B. 视图气泡与筛选
+  "toolbar.statusLabel": "状态",
+  "toolbar.statusAll": "全部",
+  "toolbar.statusUnchecked": "未看",
+  "toolbar.statusIssues": "Hazy · Gap",
+  "toolbar.kindLabel": "分组",
+  "toolbar.kindAll": "全部",
+  "toolbar.kindRoot": "词根组",
+  "toolbar.kindNative": "短词组",
+  "toolbar.layoutLabel": "排版",
+  "toolbar.layoutSingle": "单栏",
+  "toolbar.layoutDouble": "双栏",
+  "toolbar.layoutFocus": "单卡",
+  "toolbar.blindMeaning.label": "遮住释义",
+  "toolbar.bossGuard.label": "整组抽查",
+  "toolbar.bossGuard.tooltip": "满 {treeBossMinWords} 词的词根组点「整组 Safe」时，先抽 {treeBossCount} 词确认",
+  "toolbar.sound.label": "声音",
+  "toolbar.sound.on": "开",
+  "toolbar.sound.off": "关",
+  "toolbar.theme.label": "外观",
   "header.theme.light": "明亮",
   "header.theme.dark": "黑暗",
   "header.theme.system": "系统",
 
-  // B. 每日 30 分钟流程条与今日实战篮（sop.* / basket.* / affix.*）
-  "sop.badge": "每日 30 分钟",
-  "sop.step1.title": "① 筛选",
-  "sop.step1.desc": "：认识词根直接点「🔘 整树 Safe」，拿不准点 Hazy / Gap",
-  "sop.step2.title": "② 抽取",
-  "sop.step2.desc": "：抽 {gateMin}–{gateMax} 个同场景生词复制去 {chatShorthand} 陪聊",
-  "sop.step3.title": "③ 验证",
-  "sop.step3.desc": "：60 秒盲测，一次过标 Safe、复测过记 Hazy",
-  "sop.drawButton.label": "🎯 从本章盲区抽 {gateMin}–{gateMax} 词入篮",
-  "sop.drawButton.tooltip": "按派生树成串抽取 {gateMin}–{gateMax} 个同场景待学词装入实战篮",
-  "sop.verifyButton.label": "⚡ 开始验证",
-  "sop.verifyButton.tooltip": "对当前实战篮做 60 秒穿插抽查（若篮为空则自动先抽 {gateMin}–{gateMax} 词）",
-  "sop.basketButton.label": "🧺 今日实战篮",
-  "sop.affixButton.label": "📖 Ch00 词缀算子表",
-  "basket.drawer.title": "🧺 今日实战（抽 {gateMin}–{gateMax} 词 · 组合为场景）",
-  "basket.drawer.subtitle": "先复制右侧口令去对话框或 NotebookLM 聊上 20 分钟，熟了回来点「⚡ 60 秒抽查验证」过一遍。",
-  "basket.copyPrompt.label": "📋 复制 {chatShorthand} 场景陪聊包",
-  "basket.gatekeeper.label": "⚡ 60 秒抽查验证",
-  "basket.directSafe.label": "直接全标 Safe",
-  "basket.directSafe.tooltip": "跳过抽查，把篮里的词直接全部标为 Safe",
+  // C. 指南气泡与主画布
+  "sop.title": "日常用法",
+  "sop.step1": "1. 认识词根点「整组 Safe」；单行按 1 / 2 / 3 标状态（标 Gap 自动进词篮），按空格听读音。",
+  "sop.step2": "2. 点底部词篮复制生词，发给 {chatShorthand} 造句聊天。",
+  "sop.step3": "3. 聊熟后点底部「测验」抽查，按 Esc 可随时收起。",
+  "workspace.kbdHint": "悬停词行按 1/2/3 标状态 · 空格听读音",
+  "workspace.loadMore": "加载更多（剩余 {count} 组）",
+  "workspace.empty.title": "当前筛选下没有词条",
+  "workspace.empty.subtitle": "可切换章节或恢复全部状态。",
+  "workspace.empty.resetBtn": "恢复全部",
+
+  "card.kind.root": "词根",
+  "card.kind.cluster": "词组",
+  "card.etymology.btn": "构词 ▾",
+  "card.etymology.pinned": "构词 · 已固定",
+  "card.treeSafe.done": "已标 Safe",
+  "card.treeSafe.todo": "整组 Safe",
+  "card.treeSafe.tooltip": "整组标为 Safe（再点一次撤销）",
+  "card.word.safeTooltip": "掌握 (快捷键 1)",
+  "card.word.fuzzyTooltip": "眼熟拿不准 (快捷键 2)",
+  "card.word.blindTooltip": "生词，自动加入词篮 (快捷键 3)",
+  "card.word.scarTooltip": "曾答错或看过提示（点击清除）",
+  "card.word.speakTooltip": "播放读音 (空格键)",
+  "focus.btn.safe": "1 · Safe",
+  "focus.btn.hazy": "2 · Hazy",
+  "focus.btn.gap": "3 · Gap",
+
+  // D. 底部词篮与抽查面板
+  "basket.bar.empty": "词篮 0",
+  "basket.bar.count": "词篮 {count}",
+  "basket.draw.emptyBtn": "抽 {gateMin} 词",
+  "basket.draw.moreBtn": "+ 抽词",
+  "basket.verify.btn": "测验",
+  "basket.tray.title": "生词篮",
+  "basket.copyPrompt.label": "复制 {chatShorthand}",
+  "basket.directSafe.label": "全标 Safe",
   "basket.clear.label": "清空",
-  "basket.empty.hint": "篮里还没词，点上方「🎯 从本章盲区抽 {gateMin}–{gateMax} 词入篮」就能装进来。",
-  "affix.drawer.title": "📖 Chapter 00｜36 个高频词缀算子速查表（方向 / 否定 / 词性转换）",
-  "affix.drawer.close": "[关闭 ×]",
 
-  // C. 筛选工具栏与派生树看板（toolbar.* / workspace.* / card.* / focus.*）
-  "toolbar.sceneAll": "总览",
-  "toolbar.statusAll": "全状态",
-  "toolbar.statusUnchecked": "仅未盘点",
-  "toolbar.statusIssues": "仅 🟡🔴",
-  "toolbar.kindAll": "全部词簇",
-  "toolbar.kindRoot": "🧬 仅派生树",
-  "toolbar.kindNative": "💬 仅原生簇",
-  "toolbar.bossGuard.on": "🛡️ 词簇守门: 开",
-  "toolbar.bossGuard.off": "🛡️ 词簇守门: 关",
-  "toolbar.bossGuard.tooltip": "开启后：满 {treeBossMinWords} 词的派生树点「整树 Safe」会先抽 {treeBossCount} 个词防手滑",
-  "toolbar.blindMeaning.hide": "遮罩中文自测",
-  "toolbar.blindMeaning.show": "显示中文释义",
-  "toolbar.viewTree": "🌳 派生树看板",
-  "toolbar.viewFocus": "⚡ 单卡快刷",
-  "workspace.sharedLedgerHint": "四六级与托福共用同一份进度 · 标过 Safe 的词换词库不用重刷",
-  "workspace.loadMore": "展开更多词簇（剩余 {count} 组）",
-  "workspace.empty.title": "当前筛选条件下没有待显示的词簇",
-  "workspace.empty.subtitle": "可以切换其他场景章，或重置筛选查看全部词簇。",
-  "workspace.empty.resetBtn": "重置筛选",
-  "card.treeSafe.done": "✓ 整树 Safe",
-  "card.treeSafe.todo": "🔘 整树 Safe ({count})",
-  "card.treeSafe.tooltip": "这棵树的派生词都认识即可整树标为 Safe（再点一次可撤销）",
-  "card.addBasket.label": "+ 入篮",
-  "card.addBasket.tooltip": "把这棵树里的 Hazy / Gap（或未盘点词）加入今日实战篮",
-  "card.word.safeTooltip": "认识且用法清楚",
-  "card.word.fuzzyTooltip": "眼熟但拿不准搭配或僻义",
-  "card.word.blindTooltip": "完全陌生，留入盲区重点练",
-  "card.word.scarTooltip": "曾答错或看过提示（点击可清除此标记）",
-  "card.word.speakTooltip": "播放真人词典发音（离线时自动切本地语音）",
-  "focus.btn.safe": "[1] 🔘 Safe",
-  "focus.btn.hazy": "[2] 🟡 Hazy",
-  "focus.btn.gap": "[3] 🔴 Gap",
+  // E. 数据气泡（存档码 / 导出 / 词表）
+  "dock.tab.save": "存档码",
+  "dock.tab.export": "导出",
+  "dock.tab.mahavivo": "词表",
+  "dock.save.label": "存档码（粘贴到其他设备可恢复进度）",
+  "dock.save.copyBtn": "复制",
+  "dock.save.importBtn": "恢复",
+  "dock.save.resetBtn": "清空进度",
+  "dock.save.resetConfirmBtn": "再点一次确认清空",
+  "dock.export.title": "Hazy / Gap 词单 (.md)",
+  "dock.export.downloadBtn": "下载 .md",
+  "dock.export.copyBtn": "复制文本",
+  "dock.sync.onlineBtn": "在线更新四套词表",
+  "dock.sync.localBtn": "导入本地 .txt / .csv",
 
-  // D. 底部进度备份与词库区（dock.*）
-  "dock.header.title": "🛠️ 进度备份与词库",
-  "dock.header.subtitle": "复制存档码跨设备恢复进度、导出 Markdown 记录，或手动导入词表文件",
-  "dock.tab.save": "🔑 存档码",
-  "dock.tab.export": "📤 导出记录 (.md)",
-  "dock.tab.mahavivo": "☁️ 词表同步",
-  "dock.save.label": "进度存档码（复制到其他设备粘贴即可恢复）",
-  "dock.save.copyBtn": "复制存档码",
-  "dock.save.importBtn": "导入恢复",
-  "dock.save.resetBtn": "重置当前词包",
-  "dock.save.resetConfirmBtn": "确认清空当前词包？再点一次",
-  "dock.export.title": "盲区与夹生词汇总（.md）",
-  "dock.export.subtitle": "可导出 `.md` 存入 NotebookLM 留档；平时对话练词直接用顶部的实战篮更顺手。",
-  "dock.export.downloadBtn": "💾 下载 .md",
-  "dock.export.copyBtn": "📋 复制内容",
-  "dock.sync.onlineTitle": "方式 A｜在线同步 mahavivo/english-wordlists 四套词表",
-  "dock.sync.onlineBtn": "☁️ 重新拉取四套词表",
-  "dock.sync.localTitle": "方式 B｜导入本地词表文件（自动识别 UTF-8 / GB18030）",
-  "dock.sync.localBtn": "📂 选择本地 .txt / .csv 词表文件",
-
-  // E. 抽查验证与词簇守门弹窗（gatekeeper.* / toast.*）
-  "gatekeeper.basket.title": "⚡ 今日实战抽查",
-  "gatekeeper.boss.title": "🛡️ 词簇守门抽查（抽 {treeBossCount} 词）",
-  "gatekeeper.quiz.subtitle": "第 {step} / {total} 题 · 答错隔 {retestGap} 词再测一次",
-  "gatekeeper.debrief.subtitle": "测完啦，核对一下标记结果就能保存",
-  "gatekeeper.boss.bypassBtn": "跳过抽查直接放行",
-  "gatekeeper.sound.on": "🔊 音效开",
-  "gatekeeper.sound.off": "🔇 静音",
-  "gatekeeper.close.tooltip": "关闭 (Esc)",
-  "gatekeeper.armor.legend": "一次过→🔘 Safe ｜ 复测过→🟡 Hazy ｜ 再错→🔴 Gap",
-  "gatekeeper.mode.label": "题型：",
-  "gatekeeper.mode.chooseMeaning": "看词选义",
-  "gatekeeper.mode.chooseWord": "看义选词（同根辨析）",
-  "gatekeeper.mode.clozeSpell": "⌨️ 词根骨架拼写",
-  "gatekeeper.cloze.placeholder": "输入完整英文单词后按 Enter 提交...",
-  "gatekeeper.cloze.hintBtn": "💡 提示字母（需复测）",
-  "gatekeeper.cloze.submitBtn": "提交 ↵",
-  "gatekeeper.settlement.btn": "✅ 保存结果 (Enter)",
-  "toast.bossGuard.on": "🛡️ 已开启词簇守门：满 {treeBossMinWords} 词点「整树 Safe」会先抽 {treeBossCount} 词",
-  "toast.bossGuard.off": "⚡ 已关闭词簇守门：点击「整树 Safe」直接整树放行",
-  "toast.basket.emptyForGatekeeper": "实战篮还是空的，请先点「🎯 从本章盲区抽 {gateMin}–{gateMax} 词入篮」"
+  // F. 抽查面板文案
+  "gatekeeper.basket.title": "词篮抽查",
+  "gatekeeper.boss.title": "整组抽查（{treeBossCount} 词）",
+  "gatekeeper.quiz.subtitle": "第 {step} / {total} 题 · 答错隔 {retestGap} 题再测",
+  "gatekeeper.debrief.subtitle": "抽查结束，确认后保存",
+  "gatekeeper.boss.bypassBtn": "直接标 Safe",
+  "gatekeeper.close.label": "收起 (Esc)",
+  "gatekeeper.armor.legend": "一次过 Safe · 复测过 Hazy · 未过 Gap",
+  "gatekeeper.mode.chooseMeaning": "选义",
+  "gatekeeper.mode.chooseWord": "选词",
+  "gatekeeper.mode.clozeSpell": "拼写",
+  "gatekeeper.cloze.placeholder": "输入英文单词，回车提交",
+  "gatekeeper.cloze.hintBtn": "提示字母",
+  "gatekeeper.cloze.submitBtn": "提交",
+  "gatekeeper.settlement.btn": "保存 (Enter)",
+  "toast.bossGuard.on": "已开启整组抽查",
+  "toast.bossGuard.off": "已关闭整组抽查",
+  "toast.basket.emptyForGatekeeper": "词篮为空，请先抽词或标 Gap"
 };
 
 window.APP_CONFIG = {
-  // --------------------------------------------------------------------------
-  // 抽屉一：界面文案字典（可直接修改引号内文字；若误删某行，会自动回退上方内置默认值）
-  // --------------------------------------------------------------------------
   copy: Object.assign({}, BUILTIN_DEFAULT_COPY),
 
-  // --------------------------------------------------------------------------
-  // 抽屉二：运行规则与核心参数（修改数值即可调节抽词量、复测节奏与发音源）
-  // --------------------------------------------------------------------------
   rules: {
     "deck.defaultId": "cet4",                    // 默认词库: "cet4" | "cet6" | "toefl" | "toefl_pure"
-    "scene.defaultId": "Ch01",                   // 默认章节: "Ch01".."Ch12" | "ALL"
-    "theme.defaultMode": "system",               // 默认色调: "light" | "dark" | "system"
-    "workspace.treePageSize": 48,                // 看板单次渲染词簇卡片数（8–300）
-    "compiler.microClusterSize": 8,              // 原生短词每组微簇词数（3–30）
-    "basket.gateMin": 12,                        // 实战篮单次自动抽取下限（1–60）
-    "basket.gateMax": 15,                        // 实战篮单次自动抽取上限（1–80，自动保证 ≥ gateMin）
-    "chat.promptShorthand": "@gmw",              // 导出陪聊口令的唤醒词
+    "scene.defaultId": "Ch01",                   // 默认章节: "Ch00" | "Ch01".."Ch12" | "ALL"
+    "theme.defaultMode": "system",               // 默认外观: "light" | "dark" | "system"
+    "workspace.defaultColumns": 1,               // 默认列数: 1 (单栏) | 2 (双栏)
+    "workspace.treePageSize": 48,                // 单次加载词组数（8-300）
+    "compiler.microClusterSize": 8,              // 短词每组词数（3-30）
+    "basket.gateMin": 12,                        // 每次抽词下限（1-60）
+    "basket.gateMax": 15,                        // 每次抽词上限（1-80）
+    "chat.promptShorthand": "@gmw",              // 导出词单前缀口令
     "gatekeeper.defaultAnswerMode": "choose_meaning", // 默认题型: "choose_meaning" | "choose_word" | "cloze_spell"
-    "gatekeeper.defaultSoundEnabled": true,      // 默认开启答题音效与自动跟读: true | false
-    "gatekeeper.defaultTreeBossGuard": true,     // 默认开启词簇守门抽查: true | false
-    "gatekeeper.retestGap": 2,                   // 答错后隔几个缓冲词再次复测（0–10）
-    "gatekeeper.maxRetestsPerWord": 1,           // 单轮内同一错词最多复测次数（0–5）
-    "gatekeeper.treeBossMinWords": 6,            // 派生树满多少词触发守门抽查（2–50）
-    "gatekeeper.treeBossCount": 3,               // 词簇守门每次抽查词数（1–10）
-    "gatekeeper.comboBurstThreshold": 4,         // 连续答对几题触发连击高亮与和弦（2–20）
-    "gatekeeper.autoAdvanceMs": 560,             // 答对后自动切下一题的毫秒数（120–5000）
-    "tts.accent": "us",                          // 真人词典发音口音: "us" (美音) | "uk" (英音)
-    "tts.rate": 0.96                             // 断网回退本地语音时的语速（0.4–2.0）
+    "gatekeeper.defaultSoundEnabled": true,      // 默认开启声音: true | false
+    "gatekeeper.defaultTreeBossGuard": true,     // 默认开启整组抽查: true | false
+    "gatekeeper.retestGap": 2,                   // 答错后隔几题复测（0-10）
+    "gatekeeper.maxRetestsPerWord": 1,           // 同一错词单轮最多复测次数（0-5）
+    "gatekeeper.treeBossMinWords": 6,            // 词根组满几词触发抽查（2-50）
+    "gatekeeper.treeBossCount": 3,               // 整组抽查词数（1-10）
+    "gatekeeper.comboBurstThreshold": 4,         // 连续答对几题高亮提示（2-20）
+    "gatekeeper.autoAdvanceMs": 520,             // 答对后自动下一题延迟毫秒数（120-5000）
+    "tts.accent": "us",                          // 词典读音: "us" (美音) | "uk" (英音)
+    "tts.rate": 0.96                             // 离线语音语速（0.4-2.0）
   }
 };
 
-/* ============================================================================
-   以下为自动解析、范围校验与 DOM 声明式绑定底座（日常改配置无需改动下方代码）
-   ============================================================================ */
 (function initAppConfigRuntime() {
   var FALLBACK_COPY = Object.freeze(Object.assign({}, BUILTIN_DEFAULT_COPY));
-  var VALID_SCENES = ["ALL", "Ch01", "Ch02", "Ch03", "Ch04", "Ch05", "Ch06", "Ch07", "Ch08", "Ch09", "Ch10", "Ch11", "Ch12"];
+  var VALID_SCENES = ["ALL", "Ch00", "Ch01", "Ch02", "Ch03", "Ch04", "Ch05", "Ch06", "Ch07", "Ch08", "Ch09", "Ch10", "Ch11", "Ch12"];
 
   var RULE_SCHEMAS = {
     "deck.defaultId":                 { type: "enum", values: ["cet4", "cet6", "toefl", "toefl_pure"], fallback: "cet4" },
     "scene.defaultId":                { type: "enum", values: VALID_SCENES, fallback: "Ch01" },
     "theme.defaultMode":              { type: "enum", values: ["light", "dark", "system"], fallback: "system" },
+    "workspace.defaultColumns":       { type: "enum", values: [1, 2], fallback: 1 },
     "workspace.treePageSize":         { type: "int", min: 8, max: 300, fallback: 48 },
     "compiler.microClusterSize":      { type: "int", min: 3, max: 30, fallback: 8 },
     "basket.gateMin":                 { type: "int", min: 1, max: 60, fallback: 12 },
@@ -200,7 +188,7 @@ window.APP_CONFIG = {
     "gatekeeper.treeBossMinWords":    { type: "int", min: 2, max: 50, fallback: 6 },
     "gatekeeper.treeBossCount":       { type: "int", min: 1, max: 10, fallback: 3 },
     "gatekeeper.comboBurstThreshold": { type: "int", min: 2, max: 20, fallback: 4 },
-    "gatekeeper.autoAdvanceMs":       { type: "int", min: 120, max: 5000, fallback: 560 },
+    "gatekeeper.autoAdvanceMs":       { type: "int", min: 120, max: 5000, fallback: 520 },
     "tts.accent":                     { type: "enum", values: ["us", "uk"], fallback: "us" },
     "tts.rate":                       { type: "number", min: 0.4, max: 2.0, fallback: 0.96 }
   };
@@ -230,7 +218,7 @@ window.APP_CONFIG = {
       }
       if (schema.type === "int") num = Math.round(num);
       if (num < schema.min || num > schema.max) {
-        console.warn("[config.js] 规则 " + key + " 超出安全范围 [" + schema.min + ", " + schema.max + "]，已回退默认值:", fallback);
+        console.warn("[config.js] 规则 " + key + " 超出范围 [" + schema.min + ", " + schema.max + "]，已回退默认值:", fallback);
         return fallback;
       }
       return num;
@@ -311,6 +299,7 @@ window.APP_CONFIG = {
     }
   }
 
+  window.CH00_AFFIX_GROUPS = [{"cat": "A. 方向与位置前缀", "items": [["re-", "向后；再次 (back, again)", "retract (撤回), rebuild (重建), reflect (反射)"], ["pre-", "在前；预先 (before)", "predict (预测), preliminary (初步的), prevent (预防)"], ["pro-", "向前；赞成 (forward)", "promote (促进), prospect (前景), propel (推进)"], ["sub- (suc-/sup-)", "在下；次级 (under)", "submit (提交), subtract (减去), suppress (压制)"], ["super- / sur-", "在上；超出 (above, over)", "supervise (监督), surpass (超越), surplus (盈余)"], ["trans-", "跨越；转换 (across)", "transform (转换), transmit (传输), transcend (超越)"], ["inter-", "相互；在中间 (between)", "interfere (干扰), interact (交互), interval (间隔)"], ["ex- / e-", "向外；前任 (out)", "extract (提取), exclude (排除), emit (散发)"], ["in- / im-", "向内；进入 (in, into)", "inspect (检查), import (进口), impose (强加)"], ["ad- (ac-/ap-/at-)", "朝向；加强 (to, toward)", "attract (吸引), approach (接近), adjust (调整)"], ["ab- / abs-", "离开；偏离 (away from)", "abstract (抽象的), abnormal (异常的), absent (缺席的)"], ["con- / com- / col-", "共同；全部 (together)", "contract (合同/收缩), compile (汇编), collapse (倒塌)"], ["de-", "向下；去除 (down, away)", "derive (源于), depress (压抑), decode (解码)"], ["per-", "贯穿；始终 (through)", "persist (持续), penetrate (穿透), permanent (永久的)"], ["circum-", "环绕；周围 (around)", "circumstance (境况), circuit (回路), circulate (循环)"], ["para-", "在旁；平行 (beside)", "parallel (平行的), parameter (参数), paradox (悖论)"]]}, {"cat": "B. 否定、相反与程度前缀", "items": [["un-", "不；解开动作 (not, reverse)", "uncertain (不确定的), unlock (解锁), unprecedented (空前的)"], ["dis-", "分开；否定 (apart, not)", "distract (分心), dismiss (解散/驳回), disclose (公开)"], ["in- / im- / il- / ir-", "不；无 (not)", "inevitable (必然的), irregular (不规则的), illiterate (不识字的)"], ["non-", "非；无 (absence of)", "nonsense (废话), nonprofit (非营利的), nonverbal (非语言的)"], ["contra- / counter-", "反对；逆向 (against)", "contradict (反驳), counteract (抵消), counterpart (对应方)"], ["anti-", "抗；防；反 (against)", "anticipate (预期), antibiotic (抗生素), antonym (反义词)"], ["mis-", "错误；不当 (wrongly)", "mislead (误导), misinterpret (误解), misfortune (不幸)"], ["mal-", "坏；失调 (bad, ill)", "malfunction (故障), malnutrition (营养不良), malicious (恶意的)"], ["over-", "过度；越过 (excessive, above)", "override (覆盖), overwhelm (压倒), overlook (忽略/俯瞰)"], ["under-", "不足；在下 (insufficient)", "underestimate (低估), undergo (经历), underlying (底层的)"]]}, {"cat": "C. 常用词性后缀", "items": [["-tion / -sion", "名词：过程或结果", "extraction (提取), regulation (规定), tension (紧张)"], ["-ity / -ty", "名词：性质或状态", "stability (稳定), ambiguity (含糊), capacity (容量)"], ["-ment", "名词：结果或手段", "adjustment (调整), commitment (投入), fragment (碎片)"], ["-ance / -ence", "名词：状态或持续行为", "persistence (坚持), reluctance (勉强), accordance (一致)"], ["-ive", "形容词/名词：有…倾向的", "compulsive (强迫的), incentive (诱因), perspective (视角)"], ["-able / -ible", "形容词：可…的", "sensible (明智的), vulnerable (易受损的), inevitable (必然的)"], ["-ous / -ious", "形容词：有…特征的", "ambiguous (含糊的), tedious (乏味的), rigorous (严密的)"], ["-al / -ial", "形容词/名词：…的；过程", "structural (结构的), manual (手册/手动的), proposal (提议)"], ["-ate", "动词/形容词：使成为…", "regulate (调节), fluctuate (波动), deliberate (故意的/深思的)"], ["-ize / -ise", "动词：使…化", "normalize (标准化), synchronize (同步), prioritize (排先后)"]]}];
   window.getRule = getRule;
   window.t = t;
   window.applyDeclarativeCopy = applyDeclarativeCopy;

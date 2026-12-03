@@ -1,60 +1,55 @@
-# 四六级 & 托福「12 场景 × 135 词根派生树」V4 词库手册
+# 四六级与托福「12 章节 x 135 词根组」V4 词表手册
 
-> **在线地址**：`https://aranlau.github.io/Redesigned-Couscous/`（仓库：`https://github.com/AranLau/Redesigned-Couscous`）  
-> **词源说明**：整理自 [mahavivo/english-wordlists](https://github.com/mahavivo/english-wordlists/tree/master)，合并去重共 **7,810 个词**——四级 4,531 词、六级 2,219 词、托福 4,510 词、纯托福 1,520 词。  
-> **分章规则**：同一棵词根派生树完整放在最贴切的一个场景章里，方便成串对比记忆，不拆散到多章。
+> 在线地址：`https://aranlau.github.io/Redesigned-Couscous/`（仓库：`https://github.com/AranLau/Redesigned-Couscous`）  
+> 词表来源：整理自 [mahavivo/english-wordlists](https://github.com/mahavivo/english-wordlists/tree/master)，合并去重共 7,810 个词（四级 4,531 词、六级 2,219 词、托福 4,510 词、托福独有 1,520 词）。  
+> 分章方式：同一词根的派生词放在同一个章节里，不跨章拆散。
 
-## 零、日常 30 分钟用法（V4）
+## 零、日常用法（V4）
 
-1. **第一步｜扫树筛选（5–8 分钟）**：
-   - 打开当前章节（支持切换明亮 / 黑暗 / 系统外观，点词条前的 `🔊` 可听真人词典发音）。
-   - 整棵树都认识的点 `🔘 整树 Safe`（开启 `🛡️ 词簇守门` 时，满 6 词的树会先抽 3 个词防手滑）；拿不准的点 `🟡 Hazy`，完全陌生的点 `🔴 Gap`。
-2. **第二步｜抽篮混聊（18–20 分钟）**：
-   - 点顶部 `🎯 从本章盲区抽 12–15 词入篮`，复制生成的 `@gmw` 口令去对话框或笔记本里按场景中英混聊，先在语境里认熟词根和常见搭配。
-3. **第三步｜60 秒抽查保存**：
-   - 回到网页点 `⚡ 开始验证`，任选看词选义、同根选词或骨架拼写。
-   - 一次答对标为 `🔘 Safe`；答错或看提示会标上 `⚡ Miss` 并隔 2 词复测一次，复测无提示答对记为 `🟡 Hazy`，未过关则留在 `🔴 Gap` 下轮继续练。
+1. **筛选**：认识词根点词组右上角的 `整组 Safe`；单行悬停可点 `Safe / Hazy / Gap`（或直接按数字键 `1 / 2 / 3`，按空格听词典读音，标 `Gap` 的词会自动进入底部词篮）。
+2. **练词**：点底部词篮抽 12-15 个生词，复制口令发给 `@gmw` 或 NotebookLM 在对话里用熟。
+3. **测验**：点底部词篮的 `测验` 原地展开抽查，一次答对标 `Safe`，复测答对标 `Hazy`，仍未过留在 `Gap`（按 `Esc` 可随时收起）。
 
-## Chapter 00｜36 个高频词缀算子速查表（拼装公式底座）
+## Chapter 00 · 36 个常用词缀表
 
-| 算子类别 | 词缀算子 | 核心语义变换 | 典型考纲词示例 |
+| 类别 | 词缀 | 含义 | 示例 |
 | :--- | :--- | :--- | :--- |
-| A. 方向与空间位置算子 | **re-** | 向后；再次 (back, again) | retract (撤回), rebuild (重建), reflect (反射/反思) |
-| A. 方向与空间位置算子 | **pre-** | 在前；预先 (before) | predict (预测), preliminary (初步的), prevent (预防) |
-| A. 方向与空间位置算子 | **pro-** | 向前；赞成 (forward, forth) | promote (促进/晋升), prospect (前景), propel (推进) |
-| A. 方向与空间位置算子 | **sub- (suc-/sup-)** | 在下；次级 (under, below) | submit (提交/屈服), subtract (减去), suppress (压制) |
-| A. 方向与空间位置算子 | **super- / sur-** | 在上；超越 (above, over) | supervise (监督), surpass (超越), surplus (盈余) |
-| A. 方向与空间位置算子 | **trans-** | 跨越；转换 (across, beyond) | transform (转换), transmit (传输), transcend (超越) |
-| A. 方向与空间位置算子 | **inter-** | 在…之间；相互 (between, among) | interfere (干扰), interact (交互), interval (间隔) |
-| A. 方向与空间位置算子 | **ex- / e-** | 向外；前任 (out, out of) | extract (提取), exclude (排除), emit (发射/散发) |
-| A. 方向与空间位置算子 | **in- / im- (向内)** | 向内；进入 (in, into) | inspect (检查), import (进口/导入), impose (强加) |
-| A. 方向与空间位置算子 | **ad- (ac-/ap-/at-)** | 朝向；加强 (to, toward) | attract (吸引), approach (接近), adjust (校准) |
-| A. 方向与空间位置算子 | **ab- / abs-** | 离开；偏离 (away from) | abstract (抽象的), abnormal (异常的), absent (缺席的) |
-| A. 方向与空间位置算子 | **con- / com- / col-** | 共同；全部 (together, thoroughly) | contract (收缩/合同), compile (编译/汇编), collapse (坍塌) |
-| A. 方向与空间位置算子 | **de-** | 向下；去除；反转 (down, away) | derive (源于), depress (压抑), decode (解码) |
-| A. 方向与空间位置算子 | **per-** | 贯穿；彻底 (through, thoroughly) | persist (持续), penetrate (穿透), permanent (永久的) |
-| A. 方向与空间位置算子 | **circum-** | 环绕；周围 (around) | circumstance (环境/境况), circuit (回路), circulate (循环) |
-| A. 方向与空间位置算子 | **para-** | 在旁；辅助；平行 (beside, parallel) | parallel (平行的), parameter (参数), paradox (悖论) |
-| B. 否定、反转与程度算子 | **un-** | 不；解开动作 (not, reverse) | uncertain (不确定的), unlock (解锁), unprecedented (史无前例的) |
-| B. 否定、反转与程度算子 | **dis-** | 分开；否定；取消 (apart, not) | distract (分心), dismiss (解散/驳回), disclose (披露) |
-| B. 否定、反转与程度算子 | **in- / im- / il- / ir-** | 不；无 (not) | inevitable (必然的), irregular (不规则的), illiterate (文盲的) |
-| B. 否定、反转与程度算子 | **non-** | 非；无 (not, absence of) | nonsense (废话), nonprofit (非营利的), nonverbal (非语言的) |
-| B. 否定、反转与程度算子 | **contra- / counter-** | 反对；逆向 (against) | contradict (反驳/矛盾), counteract (抵消), counterpart (对应方) |
-| B. 否定、反转与程度算子 | **anti-** | 抗；防；反 (against, opposite) | anticipate (预期/先于行动), antibiotic (抗生素), anxiety-free |
-| B. 否定、反转与程度算子 | **mis-** | 错误；不当 (wrongly, badly) | mislead (误导), misinterpret (误解), misfortune (不幸) |
-| B. 否定、反转与程度算子 | **mal-** | 坏；恶；失调 (bad, ill) | malfunction (故障), malnutrition (营养不良), malicious (恶意的) |
-| B. 否定、反转与程度算子 | **over-** | 过度；越过；覆盖 (excessive, above) | override (强制覆盖), overwhelm (压倒), overlook (忽视/俯瞰) |
-| B. 否定、反转与程度算子 | **under-** | 不足；在下 (insufficient, beneath) | underestimate (低估), undergo (经历), underlying (底层的) |
-| C. 词性转换后缀算子 | **-tion / -sion** | 名词：动作过程或结果 | extraction (提取), regulation (调节/法规), tension (张力) |
-| C. 词性转换后缀算子 | **-ity / -ty** | 名词：抽象性质或状态 | stability (稳定性), ambiguity (模糊性), capacity (容量) |
-| C. 词性转换后缀算子 | **-ment** | 名词：行为结果或手段 | adjustment (调整), commitment (承诺/投入), fragment (碎片) |
-| C. 词性转换后缀算子 | **-ance / -ence** | 名词：状态、性质或持续行为 | persistence (持久化/坚持), reluctance (勉强), accordance (一致) |
-| C. 词性转换后缀算子 | **-ive** | 形容词/名词：有…倾向或功能的 | compulsive (强迫的), incentive (激励), perspective (视角) |
-| C. 词性转换后缀算子 | **-able / -ible** | 形容词：可被…的；具备…能力的 | sensible (明智的), vulnerable (脆弱的), inevitable (不可避免的) |
-| C. 词性转换后缀算子 | **-ous / -ious** | 形容词：充满…的；具有…特征的 | ambiguous (模棱两可的), tedious (冗长乏味的), rigorous (严密的) |
-| C. 词性转换后缀算子 | **-al / -ial** | 形容词/名词：属于…的；过程名词 | structural (结构的), manual (手动的), proposal (提案) |
-| C. 词性转换后缀算子 | **-ate** | 动词/形容词：使成为…；具有…状态的 | regulate (调节), fluctuate (波动), deliberate (深思熟虑的) |
-| C. 词性转换后缀算子 | **-ize / -ise** | 动词：使…化；执行某处理 | normalize (归一化), synchronize (同步), prioritize (排优先级) |
+| A. 方向与空间位置词缀 | **re-** | 向后；再次 (back, again) | retract (撤回), rebuild (重建), reflect (反射/反思) |
+| A. 方向与空间位置词缀 | **pre-** | 在前；预先 (before) | predict (预测), preliminary (初步的), prevent (预防) |
+| A. 方向与空间位置词缀 | **pro-** | 向前；赞成 (forward, forth) | promote (促进/晋升), prospect (前景), propel (推进) |
+| A. 方向与空间位置词缀 | **sub- (suc-/sup-)** | 在下；次级 (under, below) | submit (提交/屈服), subtract (减去), suppress (压制) |
+| A. 方向与空间位置词缀 | **super- / sur-** | 在上；超越 (above, over) | supervise (监督), surpass (超越), surplus (盈余) |
+| A. 方向与空间位置词缀 | **trans-** | 跨越；转换 (across, beyond) | transform (转换), transmit (传输), transcend (超越) |
+| A. 方向与空间位置词缀 | **inter-** | 在…之间；相互 (between, among) | interfere (干扰), interact (交互), interval (间隔) |
+| A. 方向与空间位置词缀 | **ex- / e-** | 向外；前任 (out, out of) | extract (提取), exclude (排除), emit (发射/散发) |
+| A. 方向与空间位置词缀 | **in- / im- (向内)** | 向内；进入 (in, into) | inspect (检查), import (进口/导入), impose (强加) |
+| A. 方向与空间位置词缀 | **ad- (ac-/ap-/at-)** | 朝向；加强 (to, toward) | attract (吸引), approach (接近), adjust (校准) |
+| A. 方向与空间位置词缀 | **ab- / abs-** | 离开；偏离 (away from) | abstract (抽象的), abnormal (异常的), absent (缺席的) |
+| A. 方向与空间位置词缀 | **con- / com- / col-** | 共同；全部 (together, thoroughly) | contract (收缩/合同), compile (编译/汇编), collapse (坍塌) |
+| A. 方向与空间位置词缀 | **de-** | 向下；去除；反转 (down, away) | derive (源于), depress (压抑), decode (解码) |
+| A. 方向与空间位置词缀 | **per-** | 贯穿；彻底 (through, thoroughly) | persist (持续), penetrate (穿透), permanent (永久的) |
+| A. 方向与空间位置词缀 | **circum-** | 环绕；周围 (around) | circumstance (环境/境况), circuit (回路), circulate (循环) |
+| A. 方向与空间位置词缀 | **para-** | 在旁；辅助；平行 (beside, parallel) | parallel (平行的), parameter (参数), paradox (悖论) |
+| B. 否定、反转与程度词缀 | **un-** | 不；解开动作 (not, reverse) | uncertain (不确定的), unlock (解锁), unprecedented (史无前例的) |
+| B. 否定、反转与程度词缀 | **dis-** | 分开；否定；取消 (apart, not) | distract (分心), dismiss (解散/驳回), disclose (披露) |
+| B. 否定、反转与程度词缀 | **in- / im- / il- / ir-** | 不；无 (not) | inevitable (必然的), irregular (不规则的), illiterate (文盲的) |
+| B. 否定、反转与程度词缀 | **non-** | 非；无 (not, absence of) | nonsense (废话), nonprofit (非营利的), nonverbal (非语言的) |
+| B. 否定、反转与程度词缀 | **contra- / counter-** | 反对；逆向 (against) | contradict (反驳/矛盾), counteract (抵消), counterpart (对应方) |
+| B. 否定、反转与程度词缀 | **anti-** | 抗；防；反 (against, opposite) | anticipate (预期/先于行动), antibiotic (抗生素), anxiety-free |
+| B. 否定、反转与程度词缀 | **mis-** | 错误；不当 (wrongly, badly) | mislead (误导), misinterpret (误解), misfortune (不幸) |
+| B. 否定、反转与程度词缀 | **mal-** | 坏；恶；失调 (bad, ill) | malfunction (故障), malnutrition (营养不良), malicious (恶意的) |
+| B. 否定、反转与程度词缀 | **over-** | 过度；越过；覆盖 (excessive, above) | override (强制覆盖), overwhelm (压倒), overlook (忽视/俯瞰) |
+| B. 否定、反转与程度词缀 | **under-** | 不足；在下 (insufficient, beneath) | underestimate (低估), undergo (经历), underlying (底层的) |
+| C. 词性转换后缀词缀 | **-tion / -sion** | 名词：动作过程或结果 | extraction (提取), regulation (调节/法规), tension (张力) |
+| C. 词性转换后缀词缀 | **-ity / -ty** | 名词：抽象性质或状态 | stability (稳定性), ambiguity (模糊性), capacity (容量) |
+| C. 词性转换后缀词缀 | **-ment** | 名词：行为结果或手段 | adjustment (调整), commitment (承诺/投入), fragment (碎片) |
+| C. 词性转换后缀词缀 | **-ance / -ence** | 名词：状态、性质或持续行为 | persistence (持久化/坚持), reluctance (勉强), accordance (一致) |
+| C. 词性转换后缀词缀 | **-ive** | 形容词/名词：有…倾向或功能的 | compulsive (强迫的), incentive (激励), perspective (视角) |
+| C. 词性转换后缀词缀 | **-able / -ible** | 形容词：可被…的；具备…能力的 | sensible (明智的), vulnerable (脆弱的), inevitable (不可避免的) |
+| C. 词性转换后缀词缀 | **-ous / -ious** | 形容词：充满…的；具有…特征的 | ambiguous (模棱两可的), tedious (冗长乏味的), rigorous (严密的) |
+| C. 词性转换后缀词缀 | **-al / -ial** | 形容词/名词：属于…的；过程名词 | structural (结构的), manual (手动的), proposal (提案) |
+| C. 词性转换后缀词缀 | **-ate** | 动词/形容词：使成为…；具有…状态的 | regulate (调节), fluctuate (波动), deliberate (深思熟虑的) |
+| C. 词性转换后缀词缀 | **-ize / -ise** | 动词：使…化；执行某处理 | normalize (归一化), synchronize (同步), prioritize (排优先级) |
 
 ## Chapter 01–11｜按 11 大核心场景组织的 135 棵完整词根派生树
 （注：`Ch12` 在网页中专门承接跨场景高频多义原生词微簇，不强拆拉丁词根）
@@ -141,7 +136,7 @@
 - [ ] **#107 `oper` = 工作 / 运作 (work)**
   - oper + -ate → **operate**（操作 / 运转 / 动手术）↳ *operation, operational*
   - co- (共同) + oper + -ate → **cooperate**（合作 / 协作）↳ *cooperation, cooperative*
-  - oper + -ator → **operator**（算子 / 操作员 / 运营商）↳ *opera*
+  - oper + -ator → **operator**（词缀 / 操作员 / 运营商）↳ *opera*
   - *托福延伸钩子*：interoperable（可互操作的）
 
 ### Ch02｜规则、组织与权力博弈（A轨·本命高能区 · 共 12 棵核心词根树）

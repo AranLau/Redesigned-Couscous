@@ -1,19 +1,17 @@
 /* ============================================================================
-   Redesigned-Couscous V4 · APPLICATION CONTROLLER
-   - 4 Difficulty Decks (mahavivo/english-wordlists) + Incremental Delta Filter
-   - 12 Scene Chapters x Intact Root Derivative Trees + Stem Families + Micro-Clusters
-   - Suite C Statuses (Safe / Hazy / Gap / Miss) + Event Delegation + Fast-Path Row Update
+   Redesigned-Couscous V4 · Application Controller
    ============================================================================ */
 
-const STORAGE_LEDGER_KEY = "cet4_triage_v2_shared_ledger";
-const STORAGE_BASKET_KEY = "cet4_triage_v2_daily_basket";
-const STORAGE_DECK_PREF  = "cet4_triage_v2_active_deck";
-const STORAGE_THEME_KEY  = "cet4_triage_v3_theme_mode";
-const STORAGE_LEGACY_V01 = "cet4_cybernetic_triage_v01_savekey";
+const STORAGE_LEDGER_KEY  = "cet4_triage_v2_shared_ledger";
+const STORAGE_BASKET_KEY  = "cet4_triage_v2_daily_basket";
+const STORAGE_DECK_PREF   = "cet4_triage_v2_active_deck";
+const STORAGE_THEME_KEY   = "cet4_triage_v3_theme_mode";
+const STORAGE_COLUMNS_KEY = "cet4_triage_v4_columns";
+const STORAGE_LEGACY_V01  = "cet4_cybernetic_triage_v01_savekey";
 
 const IDB_NAME = "cet4_mahavivo_wordlists_cache_v2";
 const IDB_STORE = "raw_files";
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB per file guard
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 
 const appState = {
@@ -21,48 +19,47 @@ const appState = {
   activeDeckId: typeof getRule === "function" ? getRule("deck.defaultId", "cet4") : "cet4",
   deltaOnly: false,
   sourceMode: "seed",
-  rawDecks: {
-    cet4: [],
-    cet6: [],
-    toefl: [],
-    toefl_pure: []
-  },
-  tierLookupSets: {
-    cet4Set: new Set(),
-    cet6Set: new Set(),
-    toeflPureSet: new Set()
-  },
+  rawDecks: { cet4: [], cet6: [], toefl: [], toefl_pure: [] },
+  tierLookupSets: { cet4Set: new Set(), cet6Set: new Set(), toeflPureSet: new Set() },
   compiled: null,
-  ledger: {},                    // { [wordLower]: 1 (Safe) | 2 (Hazy) | 3 (Gap) }
+  ledger: {},
   basketWords: [],
-  basketDrawerOpen: false,
-  affixDrawerOpen: false,
+  basketDrawerOpen: false, // Pinned state of Dynamic Island tray
+  islandHovered: false,
+  islandPulse: false,
   activeSceneId: typeof getRule === "function" ? getRule("scene.defaultId", "Ch01") : "Ch01",
-  statusFilter: "ALL",           // "ALL" | "UNCHECKED" | "ISSUES" | "SCARS"
-  treeKindFilter: "ALL",         // "ALL" | "ROOT_ONLY" | "NATIVE_ONLY"
-  viewMode: "TREE",              // "TREE" | "FOCUS"
+  statusFilter: "ALL",     // "ALL" | "UNCHECKED" | "ISSUES" | "SCARS"
+  treeKindFilter: "ALL",   // "ALL" | "ROOT_ONLY" | "NATIVE_ONLY"
+  viewMode: "TREE",        // "TREE" | "FOCUS"
+  columns: typeof getRule === "function" ? getRule("workspace.defaultColumns", 1) : 1,
   blindMeaningMode: false,
-  collapsedTreeIds: new Set(),
   revealedWordSet: new Set(),
   treePageLimit: typeof getRule === "function" ? getRule("workspace.treePageSize", 48) : 48,
   focusQueueIndex: 0,
   focusRevealed: false,
-  activeDockTab: "save",         // "save" | "export" | "mahavivo"
+  activeDockTab: "save",   // "save" | "export" | "mahavivo"
   resetConfirmArmed: false,
-  resetTimerId: null
+  resetTimerId: null,
+  popover: { activeId: null, pinned: false },
+  etymology: { activeTreeId: null, pinned: false },
+  hoveredWordLower: null,
+  hoveredWordRaw: null,
+  expandedTouchWord: null
 };
 
-/* ============================================================================
-   1. PERSISTENCE: SHARED LEDGER + INDEXEDDB WORDLIST CACHE (WITH CLEAN CLOSE)
-   ============================================================================ */
+function appSpeakerSvg() {
+  return `<svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5L5.8 7.5H3.2v5h2.6l3.7 3V4.5z"/><path d="M13.2 7.2a4.2 4.2 0 010 5.6"/><path d="M15.6 5a7.3 7.3 0 010 10"/></svg>`;
+}
+
+function appBoltSvg(cls = "w-2.5 h-2.5") {
+  return `<svg class="${cls}" viewBox="0 0 12 12"><path d="M6.8 1L2.2 6.8h3.3L4.8 11l5-5.8H6.5L6.8 1z" fill="currentColor"/></svg>`;
+}
 
 function loadSharedLedger() {
   let map = {};
   try {
     const raw = localStorage.getItem(STORAGE_LEDGER_KEY);
-    if (raw) {
-      map = JSON.parse(raw) || {};
-    }
+    if (raw) map = JSON.parse(raw) || {};
   } catch (_) {}
 
   try {
@@ -96,19 +93,16 @@ function loadSharedLedger() {
     }
     const defaultDeck = typeof getRule === "function" ? getRule("deck.defaultId", "cet4") : "cet4";
     const savedDeck = localStorage.getItem(STORAGE_DECK_PREF);
-    if (savedDeck && MAHAVIVO_SOURCES[savedDeck]) {
-      appState.activeDeckId = savedDeck;
-    } else if (MAHAVIVO_SOURCES[defaultDeck]) {
-      appState.activeDeckId = defaultDeck;
-    }
+    if (savedDeck && MAHAVIVO_SOURCES[savedDeck]) appState.activeDeckId = savedDeck;
+    else if (MAHAVIVO_SOURCES[defaultDeck]) appState.activeDeckId = defaultDeck;
+
     const defaultTheme = typeof getRule === "function" ? getRule("theme.defaultMode", "system") : "system";
     const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
-    if (savedTheme && ["light", "dark", "system"].includes(savedTheme)) {
-      appState.themeMode = savedTheme;
-    } else {
-      appState.themeMode = defaultTheme;
-    }
+    appState.themeMode = (savedTheme && ["light", "dark", "system"].includes(savedTheme)) ? savedTheme : defaultTheme;
     applyEffectiveTheme(appState.themeMode);
+
+    const savedCols = parseInt(localStorage.getItem(STORAGE_COLUMNS_KEY) || "0", 10);
+    if (savedCols === 1 || savedCols === 2) appState.columns = savedCols;
   } catch (_) {}
 }
 
@@ -117,6 +111,7 @@ function saveSharedLedger() {
     localStorage.setItem(STORAGE_LEDGER_KEY, JSON.stringify(appState.ledger));
     localStorage.setItem(STORAGE_BASKET_KEY, JSON.stringify(appState.basketWords));
     localStorage.setItem(STORAGE_DECK_PREF, appState.activeDeckId);
+    localStorage.setItem(STORAGE_COLUMNS_KEY, String(appState.columns));
   } catch (_) {}
 }
 
@@ -127,9 +122,7 @@ function openWordlistCacheDB() {
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
-        }
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -172,10 +165,6 @@ async function idbSetText(key, val) {
   }
 }
 
-/* ============================================================================
-   2. DATASET HYDRATION (STATIC SEED -> INDEXEDDB -> CDN WITH 8S TIMEOUT)
-   ============================================================================ */
-
 function rebuildTierLookupSets() {
   appState.tierLookupSets.cet4Set = new Set((appState.rawDecks.cet4 || []).map(x => x.wordLower || x.word.toLowerCase()));
   appState.tierLookupSets.cet6Set = new Set((appState.rawDecks.cet6 || []).map(x => x.wordLower || x.word.toLowerCase()));
@@ -184,9 +173,7 @@ function rebuildTierLookupSets() {
 
 function getEffectiveDeckWords(deckId) {
   const base = appState.rawDecks[deckId] || [];
-  if (!appState.deltaOnly) {
-    return base;
-  }
+  if (!appState.deltaOnly) return base;
   if (deckId === "cet6") {
     return base.filter(w => !appState.tierLookupSets.cet4Set.has(w.wordLower || w.word.toLowerCase()));
   }
@@ -233,9 +220,7 @@ function initSeedDecks() {
 }
 
 async function fetchWithTimeout(url, timeoutMs) {
-  if (typeof AbortController === "undefined") {
-    return fetch(url);
-  }
+  if (typeof AbortController === "undefined") return fetch(url);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -251,9 +236,7 @@ async function fetchSingleMahavivoFile(deckKey, forceNetwork = false) {
 
   if (!forceNetwork) {
     const cached = await idbGetText(deckKey);
-    if (cached && cached.length > 1000) {
-      return cached;
-    }
+    if (cached && cached.length > 1000) return cached;
   }
 
   for (let i = 0; i < meta.urls.length; i++) {
@@ -267,9 +250,7 @@ async function fetchSingleMahavivoFile(deckKey, forceNetwork = false) {
           return text;
         }
       }
-    } catch (_) {
-      // Try next mirror
-    }
+    } catch (_) {}
   }
   return null;
 }
@@ -280,7 +261,6 @@ async function syncAllMahavivoWordlists(forceNetwork = false) {
 
   const levelMap = { cet4: "CET4", cet6: "CET6", toefl: "TOEFL", toefl_pure: "TOEFL_PURE" };
   let loadedAny = false;
-
   const keys = ["cet4", "cet6", "toefl", "toefl_pure"];
   const results = await Promise.all(keys.map(k => fetchSingleMahavivoFile(k, forceNetwork)));
 
@@ -300,29 +280,45 @@ async function syncAllMahavivoWordlists(forceNetwork = false) {
     rebuildTierLookupSets();
     recompileActiveDeck();
     renderAll();
-    if (forceNetwork) {
-      showToast(`✅ 词表已更新（当前词包 ${appState.compiled.sortedWords.length} 词）`);
-    }
+    if (forceNetwork) showToast(`词表已更新（${appState.compiled.sortedWords.length} 词）`);
   } else {
     appState.sourceMode = (window.PREBAKED_MASTER_WORDS && window.PREBAKED_MASTER_WORDS.length > 0) ? "mahavivo_live" : "seed";
     renderSourceBadge();
-    if (forceNetwork) {
-      showToast("⚠️ 网络连接超时，仍使用当前内置词库（也可在下方导入本地 .txt 词表）", "error");
-    }
+    if (forceNetwork) showToast("拉取超时，仍使用当前词表", "error");
   }
 }
 
 /* ============================================================================
-   3. STATE MUTATIONS & < 1MS FAST-PATH SINGLE-ROW UPDATE
+   STATE MUTATIONS & < 1MS FAST-PATH SINGLE-ROW PATCH
    ============================================================================ */
 
 function getWordState(wordLower) {
   return appState.ledger[wordLower] || 0;
 }
 
+function pulseDynamicIsland() {
+  appState.islandPulse = true;
+  syncDynamicIslandLayout();
+  setTimeout(() => {
+    appState.islandPulse = false;
+    const el = document.getElementById("dynamic-island");
+    if (el) el.setAttribute("data-pulse", "false");
+  }, 260);
+}
+
+function buildRestingIndicatorHtml(st) {
+  const safeLabel = escapeHtml(typeof t === "function" ? t("status.safe") : "Safe");
+  const hazyLabel = escapeHtml(typeof t === "function" ? t("status.hazy") : "Hazy");
+  const gapLabel  = escapeHtml(typeof t === "function" ? t("status.gap")  : "Gap");
+  if (st === 1) return `<span class="geo-dot geo-dot-safe"></span><span style="color: var(--text-mute);">${safeLabel}</span>`;
+  if (st === 2) return `<span class="geo-dot geo-dot-hazy"></span><span class="text-amber-500 font-medium">${hazyLabel}</span>`;
+  if (st === 3) return `<span class="geo-dot geo-dot-gap"></span><span class="text-rose-500 font-medium">${gapLabel}</span>`;
+  return `<span class="geo-dot geo-dot-idle"></span>`;
+}
+
 function tryFastPatchSingleWordDom(wordLower, nextState) {
   if (typeof document === "undefined" || !document.querySelectorAll) return false;
-  if (appState.viewMode !== "TREE" || appState.statusFilter !== "ALL") return false;
+  if (appState.viewMode !== "TREE" || appState.activeSceneId === "Ch00" || appState.statusFilter !== "ALL") return false;
 
   const rows = document.querySelectorAll("[data-word-row]");
   let matchedRow = null;
@@ -334,54 +330,59 @@ function tryFastPatchSingleWordDom(wordLower, nextState) {
   }
   if (!matchedRow) return false;
 
-  matchedRow.className = `row-state-${nextState} py-2 px-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs`;
+  const wordTextEl = matchedRow.querySelector("[data-word-title]");
+  if (wordTextEl) wordTextEl.style.opacity = nextState === 1 ? "0.56" : "1";
+
+  const basketCueEl = matchedRow.querySelector("[data-basket-cue]");
+  if (basketCueEl) {
+    basketCueEl.classList.toggle("hidden", !appState.basketWords.includes(wordLower));
+  }
+
+  const restingEl = matchedRow.querySelector(".resting-indicator");
+  if (restingEl) restingEl.innerHTML = buildRestingIndicatorHtml(nextState);
 
   const btns = matchedRow.querySelectorAll("[data-action='word-state']");
   for (let b = 0; b < btns.length; b++) {
     const btn = btns[b];
     const targetSt = parseInt(btn.getAttribute("data-state") || "0", 10);
     btn.setAttribute("aria-pressed", nextState === targetSt ? "true" : "false");
-    if (targetSt === 1) {
-      btn.className = `btn-tactile px-2 py-1 rounded border text-[11px] ${nextState === 1 ? "bg-slate-700 text-white border-slate-700 font-semibold" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"}`;
-    } else if (targetSt === 2) {
-      btn.className = `btn-tactile px-2 py-1 rounded border text-[11px] ${nextState === 2 ? "bg-amber-500 text-white border-amber-600 font-semibold" : "bg-white text-amber-800 border-slate-300 hover:bg-amber-50"}`;
-    } else if (targetSt === 3) {
-      btn.className = `btn-tactile px-2 py-1 rounded border text-[11px] ${nextState === 3 ? "bg-red-600 text-white border-red-700 font-semibold" : "bg-white text-red-700 border-slate-300 hover:bg-red-50"}`;
+    let actAttr = "";
+    if (nextState === targetSt) {
+      actAttr = targetSt === 1 ? "safe" : targetSt === 2 ? "hazy" : "gap";
     }
+    btn.setAttribute("data-active", actAttr);
   }
 
-  // Update parent tree card status & button without rebuilding card list
   const cardEl = matchedRow.closest ? matchedRow.closest("[data-tree-card]") : null;
   if (cardEl && appState.compiled) {
     const treeId = cardEl.getAttribute("data-tree-card");
     const tree = (appState.compiled.allTrees || []).find(tr => tr.treeId === treeId);
     if (tree) {
-      let safeCnt = 0, fuzzyCnt = 0, blindCnt = 0;
-      tree.words.forEach(w => {
-        const s = getWordState(w.wordLower);
-        if (s === 1) safeCnt++; else if (s === 2) fuzzyCnt++; else if (s === 3) blindCnt++;
-      });
+      let safeCnt = 0;
+      tree.words.forEach(w => { if (getWordState(w.wordLower) === 1) safeCnt++; });
       const totalW = tree.words.length;
       const allSafe = safeCnt === totalW && totalW > 0;
-      const cardStateCls = allSafe ? "tree-card-done" : blindCnt > 0 ? "tree-card-blind" : fuzzyCnt > 0 ? "tree-card-issue" : "tree-card-normal";
-      cardEl.className = `${cardStateCls} border rounded-lg p-3.5 shadow-sm flex flex-col justify-between`;
+      cardEl.classList.toggle("root-sheet-done", allSafe);
 
       const safeCounterEl = cardEl.querySelector("[data-tree-safe-count]");
       if (safeCounterEl) safeCounterEl.textContent = `Safe ${safeCnt}/${totalW}`;
 
       const wholeBtn = cardEl.querySelector("[data-action='tree-safe']");
       if (wholeBtn) {
-        wholeBtn.className = `btn-tactile px-2.5 py-1 rounded text-xs font-semibold border ${allSafe ? "bg-emerald-700 text-white border-emerald-800" : "bg-slate-800 text-white border-slate-800 hover:bg-slate-700"}`;
-        wholeBtn.textContent = allSafe
-          ? (typeof t === "function" ? t("card.treeSafe.done") : "✓ 整树 Safe")
-          : (typeof t === "function" ? t("card.treeSafe.todo", { count: totalW }) : `🔘 整树 Safe (${totalW})`);
+        wholeBtn.setAttribute("data-selected", allSafe ? "true" : "false");
+        const txtSpan = wholeBtn.querySelector("[data-tree-safe-text]");
+        if (txtSpan) {
+          txtSpan.textContent = allSafe
+            ? (typeof t === "function" ? t("card.treeSafe.done") : "已标 Safe")
+            : (typeof t === "function" ? t("card.treeSafe.todo") : "整组 Safe");
+        }
       }
     }
   }
 
   const telemetry = computeTelemetry();
   renderHeaderAndScenes(telemetry);
-  renderDrawersAndToolbar(telemetry);
+  syncDynamicIslandLayout();
   renderEngineeringDock(telemetry);
   return true;
 }
@@ -394,12 +395,17 @@ function setSingleWordState(wordLower, newState, fromFocus = false) {
   } else {
     appState.ledger[wordLower] = next;
   }
-  saveSharedLedger();
 
-  if (next === 3) {
-    const gapLabel = typeof t === "function" ? t("status.gap") : "🔴 Gap";
-    showToast(`${gapLabel} 已标记「${wordLower}」，可抽入实战篮练习`, "red-buffer");
+  // Approved rule: Gap auto-adds to basket; Safe removes from basket
+  if (next === 3 && !appState.basketWords.includes(wordLower)) {
+    appState.basketWords.push(wordLower);
+    pulseDynamicIsland();
+  } else if (next === 1 && appState.basketWords.includes(wordLower)) {
+    appState.basketWords = appState.basketWords.filter(k => k !== wordLower);
   }
+
+  saveSharedLedger();
+  if (typeof playSynthSfx === "function") playSynthSfx("click");
 
   if (fromFocus) {
     stepFocusQueue(1, true);
@@ -415,12 +421,14 @@ function setSingleWordState(wordLower, newState, fromFocus = false) {
 function forceMarkWholeTreeSafe(treeId) {
   const tree = (appState.compiled?.allTrees || []).find(tr => tr.treeId === treeId);
   if (!tree) return;
+  const treeKeys = new Set();
   tree.words.forEach(w => {
     appState.ledger[w.wordLower] = 1;
+    treeKeys.add(w.wordLower);
   });
+  appState.basketWords = appState.basketWords.filter(k => !treeKeys.has(k));
   saveSharedLedger();
-  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
-  showToast(`${safeLabel} 已将整簇 ${tree.words.length} 个词标为掌握`);
+  showToast(`已标整组 ${tree.words.length} 词为 Safe`);
   renderAll();
 }
 
@@ -435,52 +443,19 @@ function toggleWholeTreeSafe(treeId) {
     return;
   }
 
+  const treeKeys = new Set();
   tree.words.forEach(w => {
-    if (allAlreadySafe) {
-      delete appState.ledger[w.wordLower];
-    } else {
-      appState.ledger[w.wordLower] = 1;
-    }
+    treeKeys.add(w.wordLower);
+    if (allAlreadySafe) delete appState.ledger[w.wordLower];
+    else appState.ledger[w.wordLower] = 1;
   });
-
-  saveSharedLedger();
-  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
-  showToast(
-    allAlreadySafe
-      ? `↩️ 已撤销「${tree.title.split("=")[0].trim()}」的整簇标记`
-      : `${safeLabel} 已将整簇 ${tree.words.length} 个词标为掌握`
-  );
-  renderAll();
-}
-
-function addTreeIssuesToBasket(treeId) {
-  const tree = (appState.compiled?.allTrees || []).find(tr => tr.treeId === treeId);
-  if (!tree) return;
-
-  let candidates = tree.words.filter(w => {
-    const st = getWordState(w.wordLower);
-    return st === 2 || st === 3;
-  });
-  if (candidates.length === 0) {
-    candidates = tree.words.filter(w => getWordState(w.wordLower) === 0);
-  }
-  if (candidates.length === 0) {
-    showToast("这簇词已经全部是 Safe，无需入篮");
-    return;
+  if (!allAlreadySafe) {
+    appState.basketWords = appState.basketWords.filter(k => !treeKeys.has(k));
   }
 
-  const basketSet = new Set(appState.basketWords);
-  let added = 0;
-  candidates.forEach(w => {
-    if (!basketSet.has(w.wordLower)) {
-      basketSet.add(w.wordLower);
-      added++;
-    }
-  });
-  appState.basketWords = Array.from(basketSet);
-  appState.basketDrawerOpen = true;
   saveSharedLedger();
-  showToast(`🧺 已把 ${added} 个同簇词加入实战篮（当前共 ${appState.basketWords.length} 词）`);
+  const rootName = tree.title.split("=")[0].trim();
+  showToast(allAlreadySafe ? `已撤销 ${rootName} 的整组标记` : `已标整组 ${tree.words.length} 词为 Safe`);
   renderAll();
 }
 
@@ -490,17 +465,19 @@ function drawSmartDailyBasket() {
   const rawMax = typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15;
   const TARGET_MAX = Math.max(TARGET_MIN, rawMax);
 
-  const scopeTrees = appState.activeSceneId === "ALL"
+  const scopeScene = appState.activeSceneId === "Ch00" ? "Ch01" : appState.activeSceneId;
+  const scopeTrees = scopeScene === "ALL"
     ? appState.compiled.allTrees
-    : (appState.compiled.sceneTreesMap.get(appState.activeSceneId) || []);
+    : (appState.compiled.sceneTreesMap.get(scopeScene) || []);
 
-  const chosen = [];
-  const chosenSet = new Set();
+  const chosen = appState.basketWords.slice();
+  const chosenSet = new Set(chosen);
+  let addedNow = 0;
 
   for (let pass = 0; pass < 3; pass++) {
     const poolTrees = pass === 1 ? appState.compiled.allTrees : scopeTrees;
     for (let tIdx = 0; tIdx < poolTrees.length; tIdx++) {
-      if (chosen.length >= TARGET_MIN) break;
+      if (addedNow >= TARGET_MIN) break;
       const tree = poolTrees[tIdx];
       const matches = tree.words.filter(w => {
         if (chosenSet.has(w.wordLower)) return false;
@@ -510,58 +487,61 @@ function drawSmartDailyBasket() {
       if (matches.length === 0) continue;
 
       for (let m = 0; m < matches.length; m++) {
-        if (chosen.length >= TARGET_MAX) break;
+        if (addedNow >= TARGET_MAX) break;
         chosen.push(matches[m].wordLower);
         chosenSet.add(matches[m].wordLower);
+        addedNow++;
       }
     }
-    if (chosen.length >= TARGET_MIN) break;
+    if (addedNow >= TARGET_MIN) break;
   }
 
-  if (chosen.length === 0) {
-    showToast("🎉 当前词库没有待练习的盲区词或未盘点词了！");
+  if (addedNow === 0) {
+    showToast("没有可抽的未掌握词了");
     return;
   }
 
   appState.basketWords = chosen;
-  appState.basketDrawerOpen = true;
+  pulseDynamicIsland();
   saveSharedLedger();
-  const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
-  showToast(`🎯 已成串抽取 ${chosen.length} 个词入篮，可复制口令去 ${chatTag} 陪聊`);
+  showToast(`已抽 ${addedNow} 词进词篮`);
   renderAll();
 }
 
 function completeDailyBasketBatch() {
-  if (appState.basketWords.length === 0) {
-    showToast("当前实战篮为空，请先抽取或添加词条", "error");
-    return;
-  }
+  if (appState.basketWords.length === 0) return;
   const count = appState.basketWords.length;
   appState.basketWords.forEach(wLower => {
     appState.ledger[wLower] = 1;
   });
   appState.basketWords = [];
   appState.basketDrawerOpen = false;
+  appState.islandHovered = false;
   saveSharedLedger();
-  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
-  showToast(`✅ 本篮 ${count} 个词已全部标为 ${safeLabel}`);
+  showToast(`已将 ${count} 词标为 Safe`);
   renderAll();
 }
 
 function clearDailyBasket() {
   appState.basketWords = [];
+  appState.basketDrawerOpen = false;
+  appState.islandHovered = false;
   saveSharedLedger();
   renderAll();
 }
 
 function removeWordFromBasket(wordLower) {
   appState.basketWords = appState.basketWords.filter(w => w !== wordLower);
+  if (appState.basketWords.length === 0) {
+    appState.basketDrawerOpen = false;
+    appState.islandHovered = false;
+  }
   saveSharedLedger();
   renderAll();
 }
 
 /* ============================================================================
-   4. FILTERING, TELEMETRY & EXPORT PROMPTS
+   TELEMETRY, FILTERS & EXPORT PAYLOADS
    ============================================================================ */
 
 function computeTelemetry() {
@@ -577,7 +557,6 @@ function computeTelemetry() {
       const scStat = byScene[tree.sceneId];
       tree.words.forEach(w => {
         const st = getWordState(w.wordLower);
-        totals.total = words.length;
         if (scStat) scStat.total++;
         if (st === 0) { totals.unchecked++; if (scStat) scStat.unchecked++; }
         else if (st === 1) { totals.safe++; totals.verified++; if (scStat) { scStat.safe++; scStat.verified++; } }
@@ -586,12 +565,11 @@ function computeTelemetry() {
       });
     });
   }
-
   return { totals, byScene };
 }
 
 function getFilteredTrees() {
-  if (!appState.compiled) return [];
+  if (!appState.compiled || appState.activeSceneId === "Ch00") return [];
   const baseTrees = appState.activeSceneId === "ALL"
     ? appState.compiled.allTrees
     : (appState.compiled.sceneTreesMap.get(appState.activeSceneId) || []);
@@ -640,11 +618,7 @@ function syncFocusCursor() {
 
 function buildBasketChatPrompt() {
   const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
-  if (!appState.compiled || appState.basketWords.length === 0) {
-    const gMin = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
-    const gMax = Math.max(gMin, typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15);
-    return `（实战篮当前为空：请先点上方「🎯 从本章盲区抽 ${gMin}–${gMax} 词入篮」，或点词簇卡片右上角的「+ 入篮」）`;
-  }
+  if (!appState.compiled || appState.basketWords.length === 0) return "";
 
   const basketSet = new Set(appState.basketWords);
   const grouped = [];
@@ -655,27 +629,27 @@ function buildBasketChatPrompt() {
 
   const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
   const sceneTheme = activeSceneMeta
-    ? `${activeSceneMeta.title}（建议语境：${activeSceneMeta.chat_context}）`
-    : "跨场景综合语境（系统工程 / 组织协作 / 日常对话）";
+    ? `${activeSceneMeta.title}（${activeSceneMeta.chat_context}）`
+    : "日常与工作综合语境";
 
   const treeLines = grouped.map(({ tree, hits }) => {
     const wList = hits.map(h => {
       const st = getWordState(h.wordLower);
-      const tag = st === 3 ? "🔴Gap" : st === 2 ? "🟡Hazy" : "⚪New";
+      const tag = st === 3 ? "Gap" : st === 2 ? "Hazy" : "New";
       return `  - [${tag}] **${h.word}** ${h.phonetic} (${h.meaning})`;
     }).join("\n");
-    return `### ${tree.kindBadge}｜${tree.title}\n${wList}`;
+    return `### ${tree.title}\n${wList}`;
   }).join("\n\n");
 
   return [
-    `# 今日 ${chatTag} 实战篮词单（共 ${appState.basketWords.length} 词 · 词库：${MAHAVIVO_SOURCES[appState.activeDeckId].shortBadge}）`,
-    `> **场景方向**：${sceneTheme}`,
+    `# ${chatTag} 生词单（${appState.basketWords.length} 词 · ${MAHAVIVO_SOURCES[appState.activeDeckId].shortBadge}）`,
+    `话题参考：${sceneTheme}`,
     ``,
     treeLines,
     ``,
-    `**请按下面两步带我熟悉这组词（不用出完形填空题）：**`,
-    `1. **1 分钟拆词根**：如果是派生树，一句话讲清词根意思和前后缀怎么变出这串词；如果是原生微簇，直接点出容易记混的僻义或常见搭配。`,
-    `2. **中英混聊（每轮带入 4–5 个词）**：围绕上面的场景聊几句短对话，帮我在语境里把它们认熟（我发 ${chatTag} 就继续下一组）。`
+    `请分两步带我过一遍这组词（不用出选择题）：`,
+    `1. 简单讲一下词根前后缀怎么串起这几个词；若是短词组，点出常见搭配或易混义。`,
+    `2. 用上面的话题和我中英混聊，每轮自然用上 4-5 个词（我回 ${chatTag} 就继续下一组）。`
   ].join("\n");
 }
 
@@ -685,9 +659,7 @@ function buildFullDiagnosticMarkdown(telemetry, saveKey) {
 
   const sceneLines = (window.SCENE_CHAPTERS_META || []).map(sc => {
     const st = byScene[sc.id] || { verified: 0, total: 0, safe: 0, fuzzy: 0, blind: 0 };
-    const issues = st.fuzzy + st.blind;
-    const rate = st.verified > 0 ? `${Math.round((issues / st.verified) * 100)}%` : "未盘点";
-    return `- **${sc.title}**：已盘点 ${st.verified}/${st.total} ｜ 🔘 Safe ${st.safe} · 🟡 Hazy ${st.fuzzy} · 🔴 Gap ${st.blind}（待攻克率 ${rate}）`;
+    return `- **${sc.title}**：已看 ${st.verified}/${st.total}（Safe ${st.safe} · Hazy ${st.fuzzy} · Gap ${st.blind}）`;
   }).join("\n");
 
   const issueTrees = [];
@@ -698,29 +670,29 @@ function buildFullDiagnosticMarkdown(telemetry, saveKey) {
         return s === 2 || s === 3;
       });
       if (hits.length > 0) {
-        const items = hits.map(h => `${getWordState(h.wordLower) === 3 ? "🔴" : "🟡"}${h.word}(${h.meaning.slice(0, 24)})`).join("、");
-        issueTrees.push(`- [${tree.sceneId}][${tree.kindBadge}] **${tree.title}**：${items}`);
+        const items = hits.map(h => `${getWordState(h.wordLower) === 3 ? "[Gap]" : "[Hazy]"} ${h.word} (${h.meaning.slice(0, 22)})`).join("、");
+        issueTrees.push(`- [${tree.sceneId}] **${tree.title.split(" = ")[0]}**：${items}`);
       }
     });
   }
 
   return [
-    `# Redesigned-Couscous 词库进度快照`,
-    `> 当前词库：**${deckMeta.title}**${appState.deltaOnly ? "（仅看净增词）" : ""}`,
-    `> 总进度：已盘点 **${totals.verified} / ${totals.total}**（🔘 Safe ${totals.safe} · 🟡 Hazy ${totals.fuzzy} · 🔴 Gap ${totals.blind}）`,
-    `> 进度存档码：\`${saveKey}\``,
+    `# Redesigned-Couscous 词单记录`,
+    `- 词库：${deckMeta.shortBadge}${appState.deltaOnly ? "（仅新增词）" : ""}`,
+    `- 进度：已看 ${totals.verified} / ${totals.total}（Safe ${totals.safe} · Hazy ${totals.fuzzy} · Gap ${totals.blind}）`,
+    `- 存档码：\`${saveKey}\``,
     ``,
-    `## 1. 各场景章节进度`,
+    `## 章节进度`,
     sceneLines,
     ``,
-    `## 2. 当前 Hazy / Gap 词簇汇总（共 ${issueTrees.length} 组）`,
-    issueTrees.length > 0 ? issueTrees.slice(0, 80).join("\n") : "- （当前没有标记为 Hazy 或 Gap 的词条）",
-    issueTrees.length > 80 ? `\n- …其余 ${issueTrees.length - 80} 组已省略` : ""
+    `## Hazy / Gap 汇总（${issueTrees.length} 组）`,
+    issueTrees.length > 0 ? issueTrees.slice(0, 80).join("\n") : "- 暂无 Hazy 或 Gap 词条",
+    issueTrees.length > 80 ? `\n- 其余 ${issueTrees.length - 80} 组略` : ""
   ].join("\n");
 }
 
 /* ============================================================================
-   5. UI RENDERING (FULL QUOTE ESCAPE + NON-STACKING TOAST)
+   UI RENDERING & HOVER-PIN POPOVER CONTROLLER
    ============================================================================ */
 
 function escapeHtml(str) {
@@ -736,44 +708,275 @@ function showToast(message, variant = "neutral") {
   const container = document.getElementById("toast-container");
   if (!container) return;
 
-  // Fixes Audit P3-9: cap active toasts at 2 so rapid clicks never stack endlessly
   if (container.children && container.children.length >= 2) {
     try { container.firstElementChild.remove(); } catch (_) {}
   }
 
   const toast = document.createElement("div");
-  let cls = "bg-slate-900 text-white border-slate-700";
-  if (variant === "red-buffer") cls = "bg-slate-800 text-slate-100 border-l-4 border-l-red-500 border-slate-600";
-  else if (variant === "error") cls = "bg-red-900 text-red-50 border-red-700";
-
-  toast.className = `pointer-events-auto px-3.5 py-2.5 rounded border shadow-sm text-xs font-mono-tech transition-opacity duration-200 ${cls}`;
+  const borderCol = variant === "error" ? "rgba(244, 63, 94, 0.55)" : "var(--island-border)";
+  toast.className = "pointer-events-auto px-3.5 py-2 rounded-full border shadow-lg text-xs font-medium transition-opacity duration-200";
+  toast.style.background = "var(--island-bg)";
+  toast.style.color = "var(--island-text)";
+  toast.style.borderColor = borderCol;
   toast.textContent = message;
   container.appendChild(toast);
 
   setTimeout(() => {
     toast.style.opacity = "0";
-    setTimeout(() => { try { toast.remove(); } catch (_) {} }, 220);
-  }, 2400);
+    setTimeout(() => { try { toast.remove(); } catch (_) {} }, 200);
+  }, 2000);
 }
 
 function copyTextSafe(text, successMsg) {
   const fallback = document.getElementById("clipboard-fallback");
-  fallback.value = text;
-  fallback.select();
-  fallback.setSelectionRange(0, text.length);
+  if (fallback) {
+    fallback.value = text;
+    fallback.select();
+    fallback.setSelectionRange(0, text.length);
+  }
 
   let copied = false;
-  try {
-    copied = document.execCommand("copy");
-  } catch (_) {}
+  try { copied = document.execCommand("copy"); } catch (_) {}
 
   if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text)
       .then(() => showToast(successMsg))
-      .catch(() => showToast("复制受限，请手动全选文本框复制", "error"));
+      .catch(() => showToast("复制受限，请手动复制", "error"));
     return;
   }
-  showToast(copied ? successMsg : "复制受限，请手动全选文本框复制", copied ? "neutral" : "error");
+  showToast(copied ? successMsg : "复制受限，请手动复制", copied ? "neutral" : "error");
+}
+
+const POP_IDS = ["deck", "chapter", "filter", "sync", "guide"];
+const popTimers = { open: null, close: null };
+
+function syncPopoverDom() {
+  if (typeof document === "undefined") return;
+  const pinTxt = typeof t === "function" ? t("popover.pin") : "固定";
+  const pinnedTxt = typeof t === "function" ? t("popover.pinned") : "已固定";
+
+  POP_IDS.forEach(id => {
+    const btn = document.getElementById(`btn-pop-${id}`);
+    const panel = document.getElementById(`panel-pop-${id}`);
+    const pinIcon = document.getElementById(`pin-icon-${id}`);
+    const badge = document.getElementById(`pin-badge-${id}`);
+    const isOpen = appState.popover.activeId === id;
+    const isPinned = isOpen && appState.popover.pinned;
+
+    if (btn) {
+      btn.setAttribute("data-open", isOpen ? "true" : "false");
+      btn.setAttribute("data-pinned", isPinned ? "true" : "false");
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    }
+    if (panel) panel.setAttribute("data-visible", isOpen ? "true" : "false");
+    if (pinIcon) pinIcon.classList.toggle("hidden", !isPinned);
+    if (badge) badge.textContent = isPinned ? pinnedTxt : pinTxt;
+  });
+}
+
+function setupHoverPinPopovers() {
+  if (typeof document === "undefined" || !document.getElementById) return;
+  POP_IDS.forEach(id => {
+    const wrap = document.getElementById(`wrap-pop-${id}`);
+    const btn = document.getElementById(`btn-pop-${id}`);
+    if (!wrap || !btn || !wrap.addEventListener) return;
+
+    wrap.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
+      clearTimeout(popTimers.close);
+      if (appState.popover.pinned && appState.popover.activeId && appState.popover.activeId !== id) return;
+      clearTimeout(popTimers.open);
+      popTimers.open = setTimeout(() => {
+        if (!appState.popover.pinned) {
+          appState.popover.activeId = id;
+          syncPopoverDom();
+        }
+      }, 90);
+    });
+
+    wrap.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "touch") return;
+      clearTimeout(popTimers.open);
+      if (appState.popover.pinned && appState.popover.activeId === id) return;
+      clearTimeout(popTimers.close);
+      popTimers.close = setTimeout(() => {
+        if (!appState.popover.pinned && appState.popover.activeId === id) {
+          appState.popover.activeId = null;
+          syncPopoverDom();
+        }
+      }, 210);
+    });
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      clearTimeout(popTimers.open);
+      clearTimeout(popTimers.close);
+      if (appState.popover.activeId === id && appState.popover.pinned) {
+        appState.popover.activeId = null;
+        appState.popover.pinned = false;
+      } else {
+        appState.popover.activeId = id;
+        appState.popover.pinned = true;
+      }
+      if (typeof playSynthSfx === "function") playSynthSfx("click");
+      syncPopoverDom();
+    });
+  });
+
+  if (document.querySelectorAll) {
+    const pinBtns = document.querySelectorAll("[data-pin-toggle]");
+    for (let i = 0; i < pinBtns.length; i++) {
+      pinBtns[i].addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = pinBtns[i].getAttribute("data-pin-toggle");
+        if (appState.popover.activeId === id) {
+          appState.popover.pinned = !appState.popover.pinned;
+          if (typeof playSynthSfx === "function") playSynthSfx("click");
+          syncPopoverDom();
+        }
+      });
+    }
+  }
+}
+
+let islandLeaveTimer = null;
+function setupDynamicIslandEvents() {
+  if (typeof document === "undefined" || !document.getElementById) return;
+  const wrap = document.getElementById("island-wrap");
+  const bar = document.getElementById("island-bar");
+  const pinBtn = document.getElementById("btn-island-pin-toggle");
+
+  if (wrap && wrap.addEventListener) {
+    wrap.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
+      clearTimeout(islandLeaveTimer);
+      if (!(typeof gkState !== "undefined" && gkState.open) && appState.basketWords.length > 0 && !appState.basketDrawerOpen) {
+        appState.islandHovered = true;
+        syncDynamicIslandLayout();
+      }
+    });
+
+    wrap.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "touch") return;
+      clearTimeout(islandLeaveTimer);
+      islandLeaveTimer = setTimeout(() => {
+        if (!(typeof gkState !== "undefined" && gkState.open) && !appState.basketDrawerOpen && appState.islandHovered) {
+          appState.islandHovered = false;
+          syncDynamicIslandLayout();
+        }
+      }, 210);
+    });
+  }
+
+  if (bar && bar.addEventListener) {
+    bar.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest("button")) return;
+      if (appState.basketWords.length === 0) {
+        drawSmartDailyBasket();
+        return;
+      }
+      appState.basketDrawerOpen = !appState.basketDrawerOpen;
+      if (!appState.basketDrawerOpen) appState.islandHovered = false;
+      if (typeof playSynthSfx === "function") playSynthSfx("click");
+      syncDynamicIslandLayout();
+    });
+  }
+
+  if (pinBtn && pinBtn.addEventListener) {
+    pinBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      appState.basketDrawerOpen = !appState.basketDrawerOpen;
+      if (!appState.basketDrawerOpen) appState.islandHovered = false;
+      if (typeof playSynthSfx === "function") playSynthSfx("click");
+      syncDynamicIslandLayout();
+    });
+  }
+}
+
+function syncDynamicIslandLayout() {
+  const island = document.getElementById("dynamic-island");
+  const bar = document.getElementById("island-bar");
+  const tray = document.getElementById("daily-basket-drawer");
+  const gkModal = document.getElementById("gatekeeper-modal");
+  const dot = document.getElementById("island-dot");
+  const countBadge = document.getElementById("basket-count-badge");
+  const preview = document.getElementById("island-preview-words");
+  const btnDraw = document.getElementById("btn-island-draw");
+  const btnVerify = document.getElementById("btn-island-verify");
+  const pinBtn = document.getElementById("btn-island-pin-toggle");
+  const chipsBox = document.getElementById("basket-word-chips");
+  const promptArea = document.getElementById("basket-prompt-textarea");
+
+  if (!island || !bar || !tray) return;
+
+  if (typeof gkState !== "undefined" && gkState.open) {
+    if (gkModal) gkModal.classList.remove("hidden");
+    bar.classList.add("hidden");
+    tray.classList.add("hidden");
+    island.style.width = "min(548px, calc(100vw - 20px))";
+    island.setAttribute("data-pinned", "true");
+    return;
+  }
+
+  if (gkModal) gkModal.classList.add("hidden");
+  bar.classList.remove("hidden");
+
+  const count = appState.basketWords.length;
+  const showTray = count > 0 && (appState.islandHovered || appState.basketDrawerOpen);
+
+  island.setAttribute("data-pulse", appState.islandPulse ? "true" : "false");
+  island.setAttribute("data-pinned", appState.basketDrawerOpen ? "true" : "false");
+
+  const gMin = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
+
+  if (count === 0) {
+    appState.basketDrawerOpen = false;
+    appState.islandHovered = false;
+    island.style.width = "248px";
+    tray.classList.add("hidden");
+    if (dot) dot.style.background = "#64748b";
+    if (countBadge) countBadge.textContent = typeof t === "function" ? t("basket.bar.empty") : "词篮 0";
+    if (preview) { preview.textContent = ""; preview.classList.add("hidden"); }
+    if (btnDraw) btnDraw.textContent = typeof t === "function" ? t("basket.draw.emptyBtn", { gateMin: gMin }) : `抽 ${gMin} 词`;
+    if (btnVerify) btnVerify.classList.add("hidden");
+    return;
+  }
+
+  island.style.width = showTray ? "min(500px, calc(100vw - 20px))" : "min(396px, calc(100vw - 20px))";
+  tray.classList.toggle("hidden", !showTray);
+
+  if (dot) dot.style.background = "#10b981";
+  if (countBadge) countBadge.textContent = typeof t === "function" ? t("basket.bar.count", { count }) : `词篮 ${count}`;
+  if (preview) {
+    const sample = appState.basketWords.slice(0, 2).join(", ");
+    preview.textContent = count > 2 ? `(${sample}…)` : `(${sample})`;
+    preview.classList.toggle("hidden", showTray);
+  }
+  if (btnDraw) btnDraw.textContent = typeof t === "function" ? t("basket.draw.moreBtn") : "+ 抽词";
+  if (btnVerify) btnVerify.classList.remove("hidden");
+  if (pinBtn) {
+    pinBtn.textContent = appState.basketDrawerOpen
+      ? (typeof t === "function" ? t("popover.pinned") : "已固定")
+      : (typeof t === "function" ? t("popover.pin") : "固定");
+  }
+
+  if (showTray) {
+    if (promptArea) promptArea.value = buildBasketChatPrompt();
+    if (chipsBox) {
+      chipsBox.innerHTML = appState.basketWords.map(wLower => {
+        const st = getWordState(wLower);
+        const dotCls = st === 3 ? "geo-dot-gap" : st === 2 ? "geo-dot-hazy" : "geo-dot-idle";
+        return `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-100 whitespace-nowrap">
+            <span class="geo-dot ${dotCls}"></span>
+            <button type="button" data-action="speak-word" data-word="${escapeHtml(wLower)}" class="opacity-70 hover:opacity-100 inline-flex items-center" title="读音">${appSpeakerSvg()}</button>
+            <span>${escapeHtml(wLower)}</span>
+            <button type="button" data-action="basket-remove" data-word="${escapeHtml(wLower)}" aria-label="移出 ${escapeHtml(wLower)}" class="ml-0.5 opacity-60 hover:opacity-100 hover:text-rose-300">×</button>
+          </span>
+        `;
+      }).join("");
+    }
+  }
 }
 
 function renderSourceBadge() {
@@ -781,244 +984,290 @@ function renderSourceBadge() {
   if (!el) return;
   const count = appState.compiled ? appState.compiled.sortedWords.length : 0;
   if (appState.sourceMode === "loading") {
-    el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-amber-50 border border-amber-300 text-amber-800";
-    el.textContent = typeof t === "function" ? t("header.source.loading") : "☁️ 正在拉取词库...";
+    el.textContent = typeof t === "function" ? t("header.source.loading") : "正在更新词表...";
   } else if (appState.sourceMode === "mahavivo_live") {
-    el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-emerald-50 border border-emerald-300 text-emerald-800";
-    el.textContent = typeof t === "function" ? t("header.source.baked", { count }) : `✅ 全量词库 · ${count} 词`;
+    el.textContent = typeof t === "function" ? t("header.source.baked", { count }) : `词表 ${count} 词`;
   } else if (appState.sourceMode === "local_upload") {
-    el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-emerald-50 border border-emerald-300 text-emerald-800";
-    el.textContent = typeof t === "function" ? t("header.source.local", { count }) : `📂 本地词表 · ${count} 词`;
+    el.textContent = typeof t === "function" ? t("header.source.local", { count }) : `本地词表 ${count} 词`;
   } else {
-    el.className = "btn-tactile font-mono-tech text-xs px-2.5 py-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200";
-    el.textContent = typeof t === "function" ? t("header.source.seed", { count }) : `📦 内置词库 (${count} 词)`;
+    el.textContent = typeof t === "function" ? t("header.source.seed", { count }) : `内置词表 ${count} 词`;
   }
 }
 
 function renderHeaderAndScenes(telemetry) {
   const { totals, byScene } = telemetry;
 
-  const deckSelect = document.getElementById("deck-selector");
-  if (deckSelect && deckSelect.value !== appState.activeDeckId) {
-    deckSelect.value = appState.activeDeckId;
+  const deckLabels = {
+    cet4: typeof t === "function" ? t("header.deck.cet4") : "四级 (4,531)",
+    cet6: typeof t === "function" ? t("header.deck.cet6") : "六级 (2,219)",
+    toefl: typeof t === "function" ? t("header.deck.toefl") : "托福 (4,510)",
+    toefl_pure: typeof t === "function" ? t("header.deck.toeflPure") : "托福独有 (1,520)"
+  };
+  const shortMap = { cet4: "CET-4", cet6: "CET-6", toefl: "TOEFL", toefl_pure: "TOEFL+" };
+  const lblDeck = document.getElementById("lbl-active-deck");
+  if (lblDeck) lblDeck.textContent = shortMap[appState.activeDeckId] || "CET-4";
+
+  const deltaDot = document.getElementById("badge-delta-dot");
+  if (deltaDot) deltaDot.classList.toggle("hidden", !appState.deltaOnly);
+
+  const deckListEl = document.getElementById("deck-options-list");
+  if (deckListEl) {
+    deckListEl.innerHTML = ["cet4", "cet6", "toefl", "toefl_pure"].map(dId => {
+      const isCur = dId === appState.activeDeckId;
+      return `
+        <button type="button" data-action="select-deck" data-deck-id="${escapeHtml(dId)}"
+          class="w-full text-left px-3 py-2 rounded-xl flex items-center justify-between text-xs font-medium transition border"
+          style="background: ${isCur ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${isCur ? 'var(--ring-pin)' : 'transparent'};">
+          <span>${escapeHtml(deckLabels[dId])}</span>
+          <span class="font-mono-tech text-[11px]" style="color: var(--text-mute);">${escapeHtml(shortMap[dId])}</span>
+        </button>
+      `;
+    }).join("");
   }
 
+  const deltaRow = document.getElementById("delta-toggle-row");
   const deltaBtn = document.getElementById("btn-delta-toggle");
-  if (deltaBtn) {
+  const deltaTitle = document.getElementById("lbl-delta-title");
+  if (deltaRow && deltaBtn) {
     if (appState.activeDeckId === "cet6" || appState.activeDeckId === "toefl") {
-      deltaBtn.classList.remove("hidden");
+      deltaRow.classList.remove("hidden");
+      if (deltaTitle) {
+        deltaTitle.textContent = appState.activeDeckId === "cet6"
+          ? (typeof t === "function" ? t("header.delta.cet6") : "只看六级新增词")
+          : (typeof t === "function" ? t("header.delta.toefl") : "只看托福新增词");
+      }
       deltaBtn.setAttribute("aria-pressed", appState.deltaOnly ? "true" : "false");
-      deltaBtn.textContent = appState.activeDeckId === "cet6"
-        ? (typeof t === "function" ? t("header.delta.cet6") : "✨ 仅看六级净增词")
-        : (typeof t === "function" ? t("header.delta.toefl") : "✨ 仅看托福净增词");
-      deltaBtn.className = appState.deltaOnly
-        ? "btn-tactile text-xs px-2.5 py-1 rounded font-semibold bg-slate-800 text-white border border-slate-800"
-        : "btn-tactile text-xs px-2.5 py-1 rounded font-medium bg-white text-slate-700 border border-slate-300 hover:bg-slate-100";
+      deltaBtn.setAttribute("data-selected", appState.deltaOnly ? "true" : "false");
+      deltaBtn.textContent = appState.deltaOnly ? "开" : "关";
     } else {
-      deltaBtn.classList.add("hidden");
+      deltaRow.classList.add("hidden");
     }
   }
 
   renderSourceBadge();
 
-  document.getElementById("stat-verified").textContent = totals.verified;
-  document.getElementById("stat-total").textContent = totals.total;
-  document.getElementById("stat-safe").textContent = totals.safe;
-  document.getElementById("stat-fuzzy").textContent = totals.fuzzy;
-  document.getElementById("stat-blind").textContent = totals.blind;
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setTxt("stat-verified", totals.verified);
+  setTxt("stat-total", totals.total);
+  setTxt("stat-safe", totals.safe);
+  setTxt("stat-fuzzy", totals.fuzzy);
+  setTxt("stat-blind", totals.blind);
+  setTxt("hdr-stat-safe", totals.safe);
+  setTxt("hdr-stat-fuzzy", totals.fuzzy);
+  setTxt("hdr-stat-blind", totals.blind);
 
   const activeWordSet = new Set((appState.compiled?.sortedWords || []).map(w => w.wordLower));
   let scarInDeck = 0;
   if (appState.scarSet) {
     appState.scarSet.forEach(w => { if (activeWordSet.has(w)) scarInDeck++; });
   }
-  const statScarsEl = document.getElementById("stat-scars");
-  if (statScarsEl) statScarsEl.textContent = scarInDeck;
-  const countScarsPill = document.getElementById("count-scars-pill");
-  if (countScarsPill) countScarsPill.textContent = scarInDeck;
+  setTxt("stat-scars", scarInDeck);
+  setTxt("count-scars-pill", scarInDeck);
+  setTxt("count-unchecked-pill", totals.unchecked);
+  setTxt("count-issues-pill", totals.fuzzy + totals.blind);
 
-  const soundBtnTop = document.getElementById("btn-sound-toggle");
-  if (soundBtnTop) {
-    soundBtnTop.setAttribute("aria-pressed", appState.soundEnabled ? "true" : "false");
-    soundBtnTop.textContent = appState.soundEnabled
-      ? (typeof t === "function" ? t("header.sound.on") : "🔊 音效")
-      : (typeof t === "function" ? t("header.sound.off") : "🔇 静音");
+  // Chapter Capsule Label & Grid
+  const scenes = window.SCENE_CHAPTERS_META || [];
+  const lblCh = document.getElementById("lbl-active-chapter");
+  const lblRatio = document.getElementById("lbl-chapter-ratio");
+
+  if (appState.activeSceneId === "Ch00") {
+    if (lblCh) lblCh.textContent = typeof t === "function" ? t("header.chapter.ch00Title") : "Ch00 · 常用词缀表";
+    if (lblRatio) lblRatio.textContent = "36";
+  } else if (appState.activeSceneId === "ALL") {
+    if (lblCh) lblCh.textContent = typeof t === "function" ? t("header.chapter.allTitle") : "全部章节";
+    if (lblRatio) lblRatio.textContent = `${totals.verified}/${totals.total}`;
+  } else {
+    const curMeta = scenes.find(s => s.id === appState.activeSceneId) || scenes[0];
+    const st = curMeta ? (byScene[curMeta.id] || { verified: 0, total: 0 }) : { verified: 0, total: 0 };
+    if (lblCh && curMeta) lblCh.textContent = curMeta.title.replace("｜", " · ");
+    if (lblRatio) lblRatio.textContent = `${st.verified}/${st.total}`;
   }
-  const themeSelect = document.getElementById("theme-mode-selector");
-  if (themeSelect && themeSelect.value !== appState.themeMode) {
-    themeSelect.value = appState.themeMode;
+
+  const btnAll = document.getElementById("btn-scene-all");
+  if (btnAll) {
+    btnAll.setAttribute("aria-pressed", appState.activeSceneId === "ALL" ? "true" : "false");
+    btnAll.setAttribute("data-selected", appState.activeSceneId === "ALL" ? "true" : "false");
   }
-  document.getElementById("basket-count-badge").textContent = appState.basketWords.length;
+  const btnCh00 = document.getElementById("btn-scene-ch00");
+  if (btnCh00) {
+    btnCh00.setAttribute("aria-pressed", appState.activeSceneId === "Ch00" ? "true" : "false");
+    btnCh00.setAttribute("data-selected", appState.activeSceneId === "Ch00" ? "true" : "false");
+  }
 
   const sceneGrid = document.getElementById("scene-chapters-grid");
-  const scenes = window.SCENE_CHAPTERS_META || [];
-  sceneGrid.innerHTML = scenes.map(sc => {
-    const st = byScene[sc.id] || { total: 0, verified: 0, safe: 0, fuzzy: 0, blind: 0 };
-    const denom = Math.max(st.total, 1);
-    const safePct = (st.safe / denom) * 100;
-    const fuzzyPct = (st.fuzzy / denom) * 100;
-    const blindPct = (st.blind / denom) * 100;
-    const issues = st.fuzzy + st.blind;
-    const isActive = appState.activeSceneId === sc.id;
+  if (sceneGrid) {
+    sceneGrid.innerHTML = scenes.map(sc => {
+      const st = byScene[sc.id] || { total: 0, verified: 0, safe: 0, fuzzy: 0, blind: 0 };
+      const denom = Math.max(st.total, 1);
+      const safePct = (st.safe / denom) * 100;
+      const fuzzyPct = (st.fuzzy / denom) * 100;
+      const blindPct = (st.blind / denom) * 100;
+      const isActive = appState.activeSceneId === sc.id;
+      const shortTitle = sc.title.replace(/^Ch\d+｜/, "");
 
-    const cardCls = isActive
-      ? "bg-slate-800 text-white border-slate-800 shadow-sm"
-      : "bg-slate-50 hover:bg-slate-100 text-slate-900 border-slate-300";
-    const subCls = isActive ? "text-slate-300" : "text-slate-500";
-    const shortTitle = sc.title.replace(/^Ch\d+｜/, "");
-
-    return `
-      <button
-        type="button"
-        data-action="select-scene"
-        data-scene-id="${escapeHtml(sc.id)}"
-        aria-pressed="${isActive ? "true" : "false"}"
-        class="btn-tactile text-left rounded-md p-2 border ${cardCls}"
-        title="${escapeHtml(sc.subtitle)}"
-      >
-        <div class="flex items-center justify-between gap-1">
-          <span class="font-mono-tech text-[11px] font-bold">${escapeHtml(sc.code)}</span>
-          <span class="font-mono-tech text-[10px] ${issues > 0 && !isActive ? "text-red-600 font-semibold" : subCls}">
-            ${issues > 0 ? `🟡🔴${issues}` : `${st.verified}/${st.total}`}
-          </span>
-        </div>
-        <div class="text-xs font-semibold truncate mt-0.5">${escapeHtml(shortTitle)}</div>
-        <div class="w-full h-1 rounded-full bg-slate-200 overflow-hidden flex mt-1.5">
-          <div style="width:${safePct}%" class="bg-emerald-500 h-full"></div>
-          <div style="width:${fuzzyPct}%" class="bg-amber-400 h-full"></div>
-          <div style="width:${blindPct}%" class="bg-red-500 h-full"></div>
-        </div>
-      </button>
-    `;
-  }).join("");
+      return `
+        <button
+          type="button"
+          data-action="select-scene"
+          data-scene-id="${escapeHtml(sc.id)}"
+          aria-pressed="${isActive ? "true" : "false"}"
+          class="text-left rounded-xl p-2.5 border transition"
+          style="background: ${isActive ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${isActive ? 'var(--ring-pin)' : 'var(--border-hair)'};"
+          title="${escapeHtml(sc.subtitle)}"
+        >
+          <div class="flex items-center justify-between gap-1 font-mono-tech text-[11px]" style="color: var(--text-mute);">
+            <span>${escapeHtml(sc.code)}</span>
+            <span>${st.verified}/${st.total}</span>
+          </div>
+          <div class="text-xs font-medium truncate mt-0.5">${escapeHtml(shortTitle)}</div>
+          <div class="w-full h-1 rounded-full overflow-hidden flex mt-2" style="background: var(--border-hair);">
+            <div style="width:${safePct}%" class="bg-emerald-500 h-full"></div>
+            <div style="width:${fuzzyPct}%" class="bg-amber-400 h-full"></div>
+            <div style="width:${blindPct}%" class="bg-rose-500 h-full"></div>
+          </div>
+        </button>
+      `;
+    }).join("");
+  }
 }
 
-function renderDrawersAndToolbar(telemetry) {
-  const { totals } = telemetry;
-  const basketDrawer = document.getElementById("daily-basket-drawer");
-  basketDrawer.classList.toggle("hidden", !appState.basketDrawerOpen);
-  const basketBtn = document.getElementById("btn-basket-drawer");
-  if (basketBtn) basketBtn.setAttribute("aria-expanded", appState.basketDrawerOpen ? "true" : "false");
-
-  if (appState.basketDrawerOpen) {
-    document.getElementById("basket-prompt-textarea").value = buildBasketChatPrompt();
-    const chipsBox = document.getElementById("basket-word-chips");
-    if (appState.basketWords.length === 0) {
-      chipsBox.innerHTML = `<span class="text-xs text-slate-500">${escapeHtml(typeof t === "function" ? t("basket.empty.hint") : "篮里还没词，点上方按钮就能装进来。")}</span>`;
-    } else {
-      chipsBox.innerHTML = appState.basketWords.map(wLower => {
-        const st = getWordState(wLower);
-        const dot = st === 3 ? "🔴" : st === 2 ? "🟡" : "⚪";
-        const scar = (appState.scarSet && appState.scarSet.has(wLower)) ? "⚡" : "";
-        return `
-          <span class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-300 text-xs font-mono-tech text-slate-800">
-            <span>${dot}${scar} ${escapeHtml(wLower)}</span>
-            <button type="button" data-action="basket-remove" data-word="${escapeHtml(wLower)}" aria-label="从实战篮移除 ${escapeHtml(wLower)}" class="text-slate-400 hover:text-red-600 ml-0.5" title="移出实战篮">×</button>
-          </span>
-        `;
-      }).join("");
-    }
-  }
-
-  const affixDrawer = document.getElementById("affix-cheat-drawer");
-  affixDrawer.classList.toggle("hidden", !appState.affixDrawerOpen);
-
-  const pill = (id, active) => {
+function renderFilterPopoverControls() {
+  const chipSel = (id, active) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.setAttribute("aria-pressed", active ? "true" : "false");
-    el.className = active
-      ? "btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold border bg-slate-800 text-white border-slate-800"
-      : "btn-tactile px-2.5 py-1.5 rounded text-xs font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100";
+    el.setAttribute("data-selected", active ? "true" : "false");
   };
 
-  pill("btn-scene-all", appState.activeSceneId === "ALL");
-  pill("btn-status-all", appState.statusFilter === "ALL");
-  pill("btn-status-unchecked", appState.statusFilter === "UNCHECKED");
-  pill("btn-status-issues", appState.statusFilter === "ISSUES");
-  pill("btn-status-scars", appState.statusFilter === "SCARS");
-  pill("btn-kind-all", appState.treeKindFilter === "ALL");
-  pill("btn-kind-root", appState.treeKindFilter === "ROOT_ONLY");
-  pill("btn-kind-native", appState.treeKindFilter === "NATIVE_ONLY");
+  chipSel("btn-status-all", appState.statusFilter === "ALL");
+  chipSel("btn-status-unchecked", appState.statusFilter === "UNCHECKED");
+  chipSel("btn-status-issues", appState.statusFilter === "ISSUES");
+  chipSel("btn-status-scars", appState.statusFilter === "SCARS");
+
+  chipSel("btn-kind-all", appState.treeKindFilter === "ALL");
+  chipSel("btn-kind-root", appState.treeKindFilter === "ROOT_ONLY");
+  chipSel("btn-kind-native", appState.treeKindFilter === "NATIVE_ONLY");
+
+  const activeLayout = appState.viewMode === "FOCUS" ? "FOCUS" : (appState.columns === 2 ? "DOUBLE" : "SINGLE");
+  ["single", "double", "focus"].forEach(k => {
+    const btn = document.getElementById(`btn-layout-${k}`);
+    if (!btn) return;
+    const isAct = activeLayout === k.toUpperCase();
+    btn.style.background = isAct ? "var(--bg-sheet)" : "transparent";
+    btn.style.color = isAct ? "var(--text-main)" : "var(--text-sec)";
+  });
+
+  const blindBtn = document.getElementById("btn-blind-meaning");
+  if (blindBtn) {
+    blindBtn.setAttribute("aria-pressed", appState.blindMeaningMode ? "true" : "false");
+    blindBtn.setAttribute("data-selected", appState.blindMeaningMode ? "true" : "false");
+    blindBtn.textContent = appState.blindMeaningMode ? "开" : "关";
+  }
 
   const bossBtn = document.getElementById("btn-boss-guard-toggle");
   if (bossBtn) {
     bossBtn.setAttribute("aria-pressed", appState.treeBossGuardEnabled ? "true" : "false");
-    bossBtn.className = appState.treeBossGuardEnabled
-      ? "btn-tactile px-2.5 py-1.5 rounded text-xs font-semibold bg-slate-800 text-white border border-slate-800"
-      : "btn-tactile px-2.5 py-1.5 rounded text-xs font-medium bg-white text-slate-600 border border-slate-300 hover:bg-slate-100";
-    bossBtn.textContent = appState.treeBossGuardEnabled
-      ? (typeof t === "function" ? t("toolbar.bossGuard.on") : "🛡️ 词簇守门: 开")
-      : (typeof t === "function" ? t("toolbar.bossGuard.off") : "🛡️ 词簇守门: 关");
-    if (typeof t === "function") bossBtn.setAttribute("title", t("toolbar.bossGuard.tooltip"));
+    bossBtn.setAttribute("data-selected", appState.treeBossGuardEnabled ? "true" : "false");
+    bossBtn.textContent = appState.treeBossGuardEnabled ? "开" : "关";
   }
 
-  document.getElementById("count-unchecked-pill").textContent = totals.unchecked;
-  document.getElementById("count-issues-pill").textContent = totals.fuzzy + totals.blind;
-
-  const blindBtn = document.getElementById("btn-blind-meaning");
-  if (blindBtn) blindBtn.setAttribute("aria-pressed", appState.blindMeaningMode ? "true" : "false");
-  document.getElementById("label-blind-meaning").textContent = appState.blindMeaningMode
-    ? (typeof t === "function" ? t("toolbar.blindMeaning.show") : "显示中文释义")
-    : (typeof t === "function" ? t("toolbar.blindMeaning.hide") : "遮罩中文自测");
-
-  const treeModeBtn = document.getElementById("btn-mode-tree");
-  const focusModeBtn = document.getElementById("btn-mode-focus");
-  if (treeModeBtn) {
-    treeModeBtn.setAttribute("aria-pressed", appState.viewMode === "TREE" ? "true" : "false");
-    treeModeBtn.className = appState.viewMode === "TREE"
-      ? "btn-tactile px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-white"
-      : "btn-tactile px-3 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100";
+  const soundBtn = document.getElementById("btn-sound-toggle");
+  if (soundBtn) {
+    soundBtn.setAttribute("aria-pressed", appState.soundEnabled ? "true" : "false");
+    soundBtn.setAttribute("data-selected", appState.soundEnabled ? "true" : "false");
+    soundBtn.textContent = appState.soundEnabled
+      ? (typeof t === "function" ? t("toolbar.sound.on") : "开")
+      : (typeof t === "function" ? t("toolbar.sound.off") : "关");
   }
-  if (focusModeBtn) {
-    focusModeBtn.setAttribute("aria-pressed", appState.viewMode === "FOCUS" ? "true" : "false");
-    focusModeBtn.className = appState.viewMode === "FOCUS"
-      ? "btn-tactile px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-white"
-      : "btn-tactile px-3 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100";
+
+  if (typeof document !== "undefined" && document.querySelectorAll) {
+    const themeBtns = document.querySelectorAll("[data-action='set-theme']");
+    for (let i = 0; i < themeBtns.length; i++) {
+      const b = themeBtns[i];
+      const act = b.getAttribute("data-theme-val") === appState.themeMode;
+      b.style.background = act ? "var(--bg-sheet)" : "transparent";
+      b.style.color = act ? "var(--text-main)" : "var(--text-sec)";
+    }
   }
+
+  const lblView = document.getElementById("lbl-view-summary");
+  if (lblView) {
+    if (appState.statusFilter === "UNCHECKED") lblView.textContent = typeof t === "function" ? t("toolbar.statusUnchecked") : "未看";
+    else if (appState.statusFilter === "ISSUES") lblView.textContent = "Hazy·Gap";
+    else if (appState.statusFilter === "SCARS") lblView.textContent = "Miss";
+    else if (appState.viewMode === "FOCUS") lblView.textContent = typeof t === "function" ? t("toolbar.layoutFocus") : "单卡";
+    else lblView.textContent = typeof t === "function" ? t("header.view.label") : "视图";
+  }
+}
+
+function renderCh00AffixView() {
+  const box = document.getElementById("view-ch00-container");
+  if (!box) return;
+  const groups = window.CH00_AFFIX_GROUPS || [];
+  box.innerHTML = groups.map(g => `
+    <section class="root-sheet overflow-hidden">
+      <div class="px-5 py-3 border-b text-xs font-semibold" style="border-color: var(--border-hair); color: var(--text-sec);">
+        ${escapeHtml(g.cat)}
+      </div>
+      <div>
+        ${g.items.map(row => `
+          <div class="px-5 py-2.5 border-t first:border-t-0 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4" style="border-color: var(--border-hair);">
+            <div class="flex items-baseline gap-2.5 shrink-0">
+              <span class="font-mono-tech font-semibold text-sm">${escapeHtml(row[0])}</span>
+              <span class="text-xs" style="color: var(--text-sec);">${escapeHtml(row[1])}</span>
+            </div>
+            <div class="text-xs font-mono-tech truncate" style="color: var(--text-mute);">${escapeHtml(row[2])}</div>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+  `).join("");
 }
 
 function renderTreeCardsView(filteredTrees) {
   const container = document.getElementById("view-tree-container");
   const loadMoreBox = document.getElementById("tree-load-more-box");
+  if (!container) return;
+
+  container.className = appState.columns === 2
+    ? "grid grid-cols-1 lg:grid-cols-2 gap-4"
+    : "grid grid-cols-1 gap-4";
 
   const visibleTrees = filteredTrees.slice(0, appState.treePageLimit);
   const remainingCount = filteredTrees.length - visibleTrees.length;
 
-  const safeLabel = typeof t === "function" ? t("status.safe") : "🔘 Safe";
-  const hazyLabel = typeof t === "function" ? t("status.hazy") : "🟡 Hazy";
-  const gapLabel  = typeof t === "function" ? t("status.gap")  : "🔴 Gap";
-  const missLabel = typeof t === "function" ? t("status.miss") : "⚡ Miss";
+  const safeLabel = escapeHtml(typeof t === "function" ? t("status.safe") : "Safe");
+  const hazyLabel = escapeHtml(typeof t === "function" ? t("status.hazy") : "Hazy");
+  const gapLabel  = escapeHtml(typeof t === "function" ? t("status.gap")  : "Gap");
+  const missLabel = escapeHtml(typeof t === "function" ? t("status.miss") : "Miss");
 
-  const tipSpeak    = escapeHtml(typeof t === "function" ? t("card.word.speakTooltip") : "播放真人词典发音");
-  const tipScar     = escapeHtml(typeof t === "function" ? t("card.word.scarTooltip")  : "曾答错或看过提示（点击可清除）");
-  const tipSafe     = escapeHtml(typeof t === "function" ? t("card.word.safeTooltip")  : "认识且用法清楚");
-  const tipFuzzy    = escapeHtml(typeof t === "function" ? t("card.word.fuzzyTooltip") : "眼熟但拿不准");
-  const tipBlind    = escapeHtml(typeof t === "function" ? t("card.word.blindTooltip") : "完全陌生");
-  const tipTreeSafe = escapeHtml(typeof t === "function" ? t("card.treeSafe.tooltip")  : "整树标为 Safe（再点可撤销）");
-  const tipAddBsk   = escapeHtml(typeof t === "function" ? t("card.addBasket.tooltip") : "加入今日实战篮");
-  const lblAddBsk   = escapeHtml(typeof t === "function" ? t("card.addBasket.label")   : "+ 入篮");
+  const tipSpeak    = escapeHtml(typeof t === "function" ? t("card.word.speakTooltip") : "播放读音");
+  const tipScar     = escapeHtml(typeof t === "function" ? t("card.word.scarTooltip")  : "点击清除标记");
+  const tipSafe     = escapeHtml(typeof t === "function" ? t("card.word.safeTooltip")  : "Safe (1)");
+  const tipFuzzy    = escapeHtml(typeof t === "function" ? t("card.word.fuzzyTooltip") : "Hazy (2)");
+  const tipBlind    = escapeHtml(typeof t === "function" ? t("card.word.blindTooltip") : "Gap (3)");
+  const tipTreeSafe = escapeHtml(typeof t === "function" ? t("card.treeSafe.tooltip")  : "整组标为 Safe");
+  const rootTag     = escapeHtml(typeof t === "function" ? t("card.kind.root")         : "词根");
+  const clusterTag  = escapeHtml(typeof t === "function" ? t("card.kind.cluster")      : "词组");
+  const etyBtnLbl   = escapeHtml(typeof t === "function" ? t("card.etymology.btn")     : "构词 ▾");
+  const etyPinLbl   = escapeHtml(typeof t === "function" ? t("card.etymology.pinned")  : "构词 · 已固定");
+
+  const basketSet = new Set(appState.basketWords);
 
   container.innerHTML = visibleTrees.map(tree => {
     const totalW = tree.words.length;
-    let safeCnt = 0, fuzzyCnt = 0, blindCnt = 0;
-    tree.words.forEach(w => {
-      const s = getWordState(w.wordLower);
-      if (s === 1) safeCnt++;
-      else if (s === 2) fuzzyCnt++;
-      else if (s === 3) blindCnt++;
-    });
-
+    let safeCnt = 0;
+    tree.words.forEach(w => { if (getWordState(w.wordLower) === 1) safeCnt++; });
     const allSafe = safeCnt === totalW && totalW > 0;
-    const cardStateCls = allSafe
-      ? "tree-card-done"
-      : blindCnt > 0
-        ? "tree-card-blind"
-        : fuzzyCnt > 0
-          ? "tree-card-issue"
-          : "tree-card-normal";
 
-    const isCollapsed = appState.collapsedTreeIds.has(tree.treeId);
+    const rawTitle = tree.title || "";
+    const eqIdx = rawTitle.indexOf(" = ");
+    const shortTitle = eqIdx > 0 ? rawTitle.slice(0, eqIdx).trim() : rawTitle;
+    const shortMeaning = eqIdx > 0 ? rawTitle.slice(eqIdx + 3).trim() : "";
+    const hasEty = Boolean((tree.kind === "root_tree" && tree.subtitle) || tree.hook);
+    const etyOpen = appState.etymology.activeTreeId === tree.treeId;
+    const etyPinned = etyOpen && appState.etymology.pinned;
 
     const wordsToShow = tree.words.filter(w => {
       const st = getWordState(w.wordLower);
@@ -1028,116 +1277,120 @@ function renderTreeCardsView(filteredTrees) {
       return true;
     });
 
-    const rowsHtml = isCollapsed ? "" : `
-      <div class="divide-y divide-slate-200/80 border-t border-slate-200 mt-3">
-        ${wordsToShow.map(w => {
-          const st = getWordState(w.wordLower);
-          const showMeaning = !appState.blindMeaningMode || appState.revealedWordSet.has(w.wordLower);
-          const badgeColor = w.badge === "纯TOEFL"
-            ? "bg-purple-50 text-purple-800 border-purple-200"
-            : w.badge === "CET6+"
-              ? "bg-blue-50 text-blue-800 border-blue-200"
-              : "bg-slate-100 text-slate-600 border-slate-200";
+    const rowsHtml = wordsToShow.map(w => {
+      const st = getWordState(w.wordLower);
+      const inBasket = basketSet.has(w.wordLower);
+      const hasScar = appState.scarSet && appState.scarSet.has(w.wordLower);
+      const isExpanded = appState.expandedTouchWord === w.wordLower;
+      const isPeeked = appState.revealedWordSet.has(w.wordLower);
+      const actSafe = st === 1 ? "safe" : "";
+      const actHazy = st === 2 ? "hazy" : "";
+      const actGap  = st === 3 ? "gap"  : "";
 
-          const bSafe = st === 1 ? "bg-slate-700 text-white border-slate-700 font-semibold" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100";
-          const bFuzzy = st === 2 ? "bg-amber-500 text-white border-amber-600 font-semibold" : "bg-white text-amber-800 border-slate-300 hover:bg-amber-50";
-          const bBlind = st === 3 ? "bg-red-600 text-white border-red-700 font-semibold" : "bg-white text-red-700 border-slate-300 hover:bg-red-50";
-
-          return `
-            <div data-word-row="${escapeHtml(w.wordLower)}" class="row-state-${st} py-2 px-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" data-action="speak-word" data-word="${escapeHtml(w.word)}" aria-label="朗读 ${escapeHtml(w.word)}" class="text-slate-400 hover:text-slate-800 text-xs" title="${tipSpeak}">🔊</button>
-                  <span class="text-sm font-bold text-slate-900">${escapeHtml(w.word)}</span>
-                  ${w.phonetic ? `<span class="font-mono-tech text-[11px] text-slate-500">${escapeHtml(w.phonetic)}</span>` : ""}
-                  <span class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded border ${badgeColor}">${escapeHtml(w.badge)}</span>
-                  ${(appState.scarSet && appState.scarSet.has(w.wordLower)) ? `<button type="button" data-action="clear-scar" data-word="${escapeHtml(w.wordLower)}" class="font-mono-tech text-[10px] px-1.5 py-0.2 rounded bg-orange-100 text-orange-800 border border-orange-300 hover:bg-orange-200" title="${tipScar}">${escapeHtml(missLabel)}</button>` : ""}
-                </div>
-                ${showMeaning ? `
-                  <div data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="text-slate-600 mt-0.5 leading-snug cursor-pointer">
-                    ${escapeHtml(w.meaning)}
-                  </div>
-                ` : `
-                  <button type="button" data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="mt-0.5 text-[11px] font-mono-tech text-slate-400 hover:text-slate-700">
-                    [点击翻看释义]
-                  </button>
-                `}
-              </div>
-              <div class="flex items-center gap-1 shrink-0 font-mono-tech">
-                <button type="button" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="1" aria-pressed="${st === 1 ? "true" : "false"}" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bSafe}" title="${tipSafe}">${escapeHtml(safeLabel)}</button>
-                <button type="button" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="2" aria-pressed="${st === 2 ? "true" : "false"}" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bFuzzy}" title="${tipFuzzy}">${escapeHtml(hazyLabel)}</button>
-                <button type="button" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="3" aria-pressed="${st === 3 ? "true" : "false"}" class="btn-tactile px-2 py-1 rounded border text-[11px] ${bBlind}" title="${tipBlind}">${escapeHtml(gapLabel)}</button>
-              </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
-    `;
-
-    const wholeBtnText = allSafe
-      ? (typeof t === "function" ? t("card.treeSafe.done") : "✓ 整树 Safe")
-      : (typeof t === "function" ? t("card.treeSafe.todo", { count: totalW }) : `🔘 整树 Safe (${totalW})`);
-
-    return `
-      <article data-tree-card="${escapeHtml(tree.treeId)}" class="${cardStateCls} border rounded-lg p-3.5 shadow-sm flex flex-col justify-between">
-        <div>
-          <div class="flex items-start justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">${escapeHtml(tree.sceneId)}</span>
-              <span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700">${escapeHtml(tree.kindBadge)}</span>
-              <span data-tree-safe-count class="font-mono-tech text-[11px] text-slate-500">Safe ${safeCnt}/${totalW}</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button
-                type="button"
-                data-action="tree-safe"
-                data-tree-id="${escapeHtml(tree.treeId)}"
-                class="btn-tactile px-2.5 py-1 rounded text-xs font-semibold border ${allSafe ? "bg-emerald-700 text-white border-emerald-800" : "bg-slate-800 text-white border-slate-800 hover:bg-slate-700"}"
-                title="${tipTreeSafe}"
-              >
-                ${escapeHtml(wholeBtnText)}
-              </button>
-              <button
-                type="button"
-                data-action="tree-basket"
-                data-tree-id="${escapeHtml(tree.treeId)}"
-                class="btn-tactile px-2 py-1 rounded text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"
-                title="${tipAddBsk}"
-              >
-                ${lblAddBsk}
-              </button>
-              <button
-                type="button"
-                data-action="tree-collapse"
-                data-tree-id="${escapeHtml(tree.treeId)}"
-                class="btn-tactile px-2 py-1 rounded text-xs font-mono-tech bg-white border border-slate-300 text-slate-600 hover:bg-slate-100"
-              >
-                ${isCollapsed ? `展开(${wordsToShow.length})` : "收起"}
-              </button>
+      return `
+        <div
+          data-word-row="${escapeHtml(w.wordLower)}"
+          data-raw-word="${escapeHtml(w.word)}"
+          data-row-expanded="${isExpanded ? "true" : "false"}"
+          data-meaning-peeked="${isPeeked ? "true" : "false"}"
+          class="word-row"
+        >
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <button type="button" class="speaker-btn" data-action="speak-word" data-word="${escapeHtml(w.word)}" aria-label="朗读 ${escapeHtml(w.word)}" title="${tipSpeak}">
+              ${appSpeakerSvg()}
+            </button>
+            <div class="flex items-baseline gap-2 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
+              <span class="inline-flex items-center gap-1.5 shrink-0">
+                <span data-word-title class="font-semibold text-[15px] tracking-tight" style="${st === 1 ? "opacity:0.56;" : ""}">${escapeHtml(w.word)}</span>
+                <span data-basket-cue class="geo-dot-basket ${inBasket ? "" : "hidden"}" title="已在词篮中"></span>
+              </span>
+              ${w.phonetic ? `<span class="text-xs font-mono-tech shrink-0" style="color: var(--text-mute);">${escapeHtml(w.phonetic)}</span>` : ""}
+              ${w.badge && w.badge !== "CET4" ? `<span class="text-[10px] font-mono-tech px-1.5 py-0.2 rounded shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">${escapeHtml(w.badge)}</span>` : ""}
+              ${hasScar ? `<button type="button" data-action="clear-scar" data-word="${escapeHtml(w.wordLower)}" class="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-0.5 rounded-full bg-orange-500/15 text-orange-500 font-medium shrink-0" title="${tipScar}">${appBoltSvg()}${missLabel}</button>` : ""}
+              <span data-action="peek-word" data-word="${escapeHtml(w.wordLower)}" class="text-xs sm:text-[13px] truncate ${appState.blindMeaningMode ? "meaning-masked cursor-pointer" : ""}" style="color: var(--text-sec);">${escapeHtml(w.meaning)}</span>
             </div>
           </div>
 
-          <h3 class="text-sm sm:text-base font-bold text-slate-900 mt-2">${escapeHtml(tree.title)}</h3>
-          ${tree.subtitle ? `<p class="text-xs text-slate-600 mt-0.5">${escapeHtml(tree.subtitle)}</p>` : ""}
-          ${tree.hook ? `<p class="text-[11px] font-mono-tech text-slate-500 mt-0.5">${escapeHtml(tree.hook)}</p>` : ""}
+          <div class="status-slot">
+            <div class="resting-indicator">
+              ${buildRestingIndicatorHtml(st)}
+            </div>
+            <div class="morph-track" role="group" aria-label="${escapeHtml(w.word)} 状态">
+              <button type="button" class="seg-item" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="1" aria-pressed="${st === 1 ? "true" : "false"}" data-active="${actSafe}" title="${tipSafe}">
+                <span class="geo-dot geo-dot-safe"></span><span>${safeLabel}</span>
+              </button>
+              <button type="button" class="seg-item" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="2" aria-pressed="${st === 2 ? "true" : "false"}" data-active="${actHazy}" title="${tipFuzzy}">
+                <span class="geo-dot geo-dot-hazy"></span><span>${hazyLabel}</span>
+              </button>
+              <button type="button" class="seg-item" data-action="word-state" data-word="${escapeHtml(w.wordLower)}" data-state="3" aria-pressed="${st === 3 ? "true" : "false"}" data-active="${actGap}" title="${tipBlind}">
+                <span class="geo-dot geo-dot-gap"></span><span>${gapLabel}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const wholeBtnText = allSafe
+      ? (typeof t === "function" ? t("card.treeSafe.done") : "已标 Safe")
+      : (typeof t === "function" ? t("card.treeSafe.todo") : "整组 Safe");
+
+    return `
+      <article data-tree-card="${escapeHtml(tree.treeId)}" class="root-sheet ${allSafe ? "root-sheet-done" : ""}">
+        <div class="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2 min-w-0 relative" data-ety-wrap="${escapeHtml(tree.treeId)}">
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0" style="background: var(--bg-subtle); color: var(--text-sec);">
+              ${tree.kind === "root_tree" ? rootTag : clusterTag}
+            </span>
+            <h3 class="font-semibold text-[15px] tracking-tight truncate">${escapeHtml(shortTitle)}</h3>
+            ${shortMeaning ? `<span class="text-xs truncate" style="color: var(--text-sec);">${escapeHtml(shortMeaning)}</span>` : ""}
+
+            ${hasEty ? `
+              <button type="button" data-action="ety-pin" data-tree-id="${escapeHtml(tree.treeId)}"
+                class="text-[11px] px-2 py-0.5 rounded-full border transition shrink-0"
+                style="background: ${etyPinned ? 'var(--bg-subtle)' : 'transparent'}; border-color: ${etyPinned ? 'var(--ring-pin)' : 'var(--border-hair)'}; color: var(--text-sec);">
+                ${etyPinned ? etyPinLbl : etyBtnLbl}
+              </button>
+              <div class="etymology-pop" data-ety-pop="${escapeHtml(tree.treeId)}" data-visible="${etyOpen ? 'true' : 'false'}">
+                ${tree.subtitle ? `<p class="text-xs leading-relaxed" style="color: var(--text-main);">${escapeHtml(tree.subtitle)}</p>` : ""}
+                ${tree.hook ? `<p class="text-[11px] mt-1.5 pt-1.5 border-t" style="border-color: var(--border-hair); color: var(--text-sec);">${escapeHtml(tree.hook)}</p>` : ""}
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <span data-tree-safe-count class="text-[11px] font-mono-tech" style="color: var(--text-mute);">Safe ${safeCnt}/${totalW}</span>
+            <div class="root-head-actions flex items-center gap-1">
+              <button type="button" data-action="tree-safe" data-tree-id="${escapeHtml(tree.treeId)}" data-selected="${allSafe ? "true" : "false"}" class="soft-chip" title="${tipTreeSafe}">
+                <span class="geo-dot geo-dot-safe"></span><span data-tree-safe-text>${escapeHtml(wholeBtnText)}</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        ${rowsHtml}
+        <div>${rowsHtml}</div>
       </article>
     `;
   }).join("");
 
-  if (remainingCount > 0) {
-    loadMoreBox.classList.remove("hidden");
-    document.getElementById("btn-load-more-trees").textContent =
-      typeof t === "function" ? t("workspace.loadMore", { count: remainingCount }) : `展开更多词簇（剩余 ${remainingCount} 组）`;
-  } else {
-    loadMoreBox.classList.add("hidden");
+  if (loadMoreBox) {
+    if (remainingCount > 0) {
+      loadMoreBox.classList.remove("hidden");
+      const btnMore = document.getElementById("btn-load-more-trees");
+      if (btnMore) {
+        btnMore.textContent = typeof t === "function"
+          ? t("workspace.loadMore", { count: remainingCount })
+          : `加载更多（剩余 ${remainingCount} 组）`;
+      }
+    } else {
+      loadMoreBox.classList.add("hidden");
+    }
   }
 }
 
 function renderFocusCardView() {
   const focusContainer = document.getElementById("view-focus-container");
+  if (!focusContainer) return;
   const queue = getFlatFocusQueue();
   if (queue.length === 0) {
     focusContainer.innerHTML = "";
@@ -1146,60 +1399,52 @@ function renderFocusCardView() {
   syncFocusCursor();
   const { wordObj, tree } = queue[appState.focusQueueIndex];
   const isRevealed = appState.focusRevealed || !appState.blindMeaningMode;
+  const st = getWordState(wordObj.wordLower);
+  const inBasket = appState.basketWords.includes(wordObj.wordLower);
 
-  const focusSafe = escapeHtml(typeof t === "function" ? t("focus.btn.safe") : "[1] 🔘 Safe");
-  const focusHazy = escapeHtml(typeof t === "function" ? t("focus.btn.hazy") : "[2] 🟡 Hazy");
-  const focusGap  = escapeHtml(typeof t === "function" ? t("focus.btn.gap")  : "[3] 🔴 Gap");
+  const focusSafe = escapeHtml(typeof t === "function" ? t("focus.btn.safe") : "1 · Safe");
+  const focusHazy = escapeHtml(typeof t === "function" ? t("focus.btn.hazy") : "2 · Hazy");
+  const focusGap  = escapeHtml(typeof t === "function" ? t("focus.btn.gap")  : "3 · Gap");
 
   focusContainer.innerHTML = `
-    <div class="bg-white border border-slate-300 rounded-xl p-6 sm:p-8 shadow-sm">
-      <div class="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 text-xs font-mono-tech text-slate-500 flex-wrap">
-        <div class="flex items-center gap-2">
-          <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">${escapeHtml(tree.sceneId)}</span>
-          <span>${escapeHtml(tree.kindBadge)} · ${escapeHtml(tree.title)}</span>
-        </div>
-        <span>单卡进度 ${appState.focusQueueIndex + 1} / ${queue.length}</span>
+    <div class="root-sheet p-7 sm:p-9 space-y-6">
+      <div class="flex items-center justify-between gap-2 text-xs font-mono-tech" style="color: var(--text-mute);">
+        <span class="truncate">${escapeHtml(tree.sceneId)} · ${escapeHtml(tree.title.split(" = ")[0])}</span>
+        <span>${appState.focusQueueIndex + 1} / ${queue.length}</span>
       </div>
 
-      <div data-action="focus-reveal" class="cursor-pointer py-8 text-center select-none">
-        <div class="flex items-center justify-center gap-2.5">
-          <button type="button" data-action="speak-word" data-word="${escapeHtml(wordObj.word)}" aria-label="朗读 ${escapeHtml(wordObj.word)}" class="text-slate-500 hover:text-slate-900 text-lg" title="播放单词发音">🔊</button>
-          <span class="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">${escapeHtml(wordObj.word)}</span>
-          <span class="font-mono-tech text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700">${escapeHtml(wordObj.badge)}</span>
+      <div data-action="focus-reveal" class="cursor-pointer py-6 space-y-2 select-none">
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-3xl font-bold tracking-tight">${escapeHtml(wordObj.word)}</h2>
+          ${inBasket ? `<span class="geo-dot-basket" title="已在词篮中"></span>` : ""}
+          <button type="button" class="speaker-btn !opacity-90" data-action="speak-word" data-word="${escapeHtml(wordObj.word)}" aria-label="朗读 ${escapeHtml(wordObj.word)}">
+            ${appSpeakerSvg()}
+          </button>
         </div>
-        ${wordObj.phonetic ? `<div class="font-mono-tech text-sm text-slate-500 mt-2">${escapeHtml(wordObj.phonetic)}</div>` : ""}
+        ${wordObj.phonetic ? `<div class="font-mono-tech text-sm" style="color: var(--text-mute);">${escapeHtml(wordObj.phonetic)}</div>` : ""}
 
-        ${isRevealed ? `
-          <div class="mt-6 text-left bg-slate-50 border border-slate-300 rounded-lg p-4 space-y-2 max-w-xl mx-auto">
-            <div class="text-sm font-semibold text-slate-900">${escapeHtml(wordObj.meaning)}</div>
-            <div class="text-xs text-slate-600 pt-2 border-t border-slate-200">
-              所属词簇：<strong>${escapeHtml(tree.title)}</strong>
-              ${tree.subtitle ? `<br/>${escapeHtml(tree.subtitle)}` : ""}
+        <div class="pt-4">
+          ${isRevealed ? `
+            <div class="space-y-1.5">
+              <div class="text-base font-medium">${escapeHtml(wordObj.meaning)}</div>
+              ${tree.subtitle ? `<div class="text-xs pt-2 border-t" style="border-color: var(--border-hair); color: var(--text-sec);">${escapeHtml(tree.subtitle)}</div>` : ""}
             </div>
-          </div>
-        ` : `
-          <div class="mt-6 max-w-md mx-auto py-4 px-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs font-mono-tech text-slate-500">
-            [点击卡片 或 按 Space 翻看释义]
-          </div>
-        `}
+          ` : `
+            <span class="soft-chip">点击或按空格查看释义</span>
+          `}
+        </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-4 border-t border-slate-200 font-mono-tech">
-        <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="1" class="btn-tactile py-3 px-4 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-semibold">
-          ${focusSafe}
-        </button>
-        <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="2" class="btn-tactile py-3 px-4 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs sm:text-sm font-semibold">
-          ${focusHazy}
-        </button>
-        <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="3" class="btn-tactile py-3 px-4 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-900 text-xs sm:text-sm font-semibold">
-          ${focusGap}
-        </button>
-      </div>
-
-      <div class="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-xs font-mono-tech text-slate-500">
-        <button type="button" onclick="stepFocusQueue(-1, false)" class="btn-tactile px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">← 上一词</button>
-        <span>快捷键：Space 翻牌 · 1/2/3 标记 · ←/→ 切换</span>
-        <button type="button" onclick="stepFocusQueue(1, false)" class="btn-tactile px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">下一词 →</button>
+      <div class="flex items-center justify-between gap-2 flex-wrap pt-4 border-t" style="border-color: var(--border-hair);">
+        <div class="inline-flex items-center p-1 rounded-full gap-1" style="background: var(--track-bg);">
+          <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="1" class="seg-item" data-active="${st === 1 ? 'safe' : ''}"><span class="geo-dot geo-dot-safe"></span><span>${focusSafe}</span></button>
+          <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="2" class="seg-item" data-active="${st === 2 ? 'hazy' : ''}"><span class="geo-dot geo-dot-hazy"></span><span>${focusHazy}</span></button>
+          <button type="button" data-action="focus-state" data-word="${escapeHtml(wordObj.wordLower)}" data-state="3" class="seg-item" data-active="${st === 3 ? 'gap' : ''}"><span class="geo-dot geo-dot-gap"></span><span>${focusGap}</span></button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-action="focus-prev" class="soft-chip">上一词</button>
+          <button type="button" data-action="focus-next" class="soft-chip">下一词</button>
+        </div>
       </div>
     </div>
   `;
@@ -1211,14 +1456,19 @@ function renderEngineeringDock(telemetry) {
   const byteLen = Math.ceil(sortedWords.length / 4);
 
   const saveInput = document.getElementById("save-key-input");
-  if (document.activeElement !== saveInput) {
+  if (saveInput && document.activeElement !== saveInput) {
     saveInput.value = saveKey;
   }
   const sharedCount = Object.keys(appState.ledger).length;
-  document.getElementById("save-key-meta").textContent =
-    `跨词库已盘点: ${sharedCount} 词 ｜ 编码长度: ${byteLen + 1} Bytes (${saveKey.length} chars)`;
+  const metaEl = document.getElementById("save-key-meta");
+  if (metaEl) {
+    metaEl.textContent = `已记录 ${sharedCount} 词 · ${byteLen + 1} Bytes`;
+  }
 
-  document.getElementById("export-markdown-box").value = buildFullDiagnosticMarkdown(telemetry, saveKey);
+  const mdBox = document.getElementById("export-markdown-box");
+  if (mdBox) {
+    mdBox.value = buildFullDiagnosticMarkdown(telemetry, saveKey);
+  }
 
   ["save", "export", "mahavivo"].forEach(tab => {
     const btn = document.getElementById(`dock-tab-${tab}`);
@@ -1226,9 +1476,8 @@ function renderEngineeringDock(telemetry) {
     const active = appState.activeDockTab === tab;
     if (btn) {
       btn.setAttribute("aria-pressed", active ? "true" : "false");
-      btn.className = active
-        ? "btn-tactile px-3 py-1.5 rounded text-xs font-semibold border bg-slate-800 text-white border-slate-800"
-        : "btn-tactile px-3 py-1.5 rounded text-xs font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100";
+      btn.style.background = active ? "var(--bg-sheet)" : "transparent";
+      btn.style.color = active ? "var(--text-main)" : "var(--text-sec)";
     }
     if (panel) panel.classList.toggle("hidden", !active);
   });
@@ -1237,44 +1486,75 @@ function renderEngineeringDock(telemetry) {
 function renderAll() {
   const telemetry = computeTelemetry();
   renderHeaderAndScenes(telemetry);
-  renderDrawersAndToolbar(telemetry);
+  renderFilterPopoverControls();
 
-  const filteredTrees = getFilteredTrees();
-  const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
-  const sceneText = activeSceneMeta
-    ? `${activeSceneMeta.title}（${activeSceneMeta.subtitle}）`
-    : "全部 12 个场景章节";
+  const mainWs = document.getElementById("main-workspace");
+  if (mainWs) {
+    mainWs.className = (appState.viewMode === "TREE" && appState.columns === 2 && appState.activeSceneId !== "Ch00")
+      ? "max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 transition-all duration-200"
+      : "max-w-3xl w-full mx-auto px-4 sm:px-6 pt-6 transition-all duration-200";
+  }
 
-  const wordCountInFiltered = filteredTrees.reduce((acc, tr) => acc + tr.words.length, 0);
-  document.getElementById("filter-summary-line").textContent =
-    `${sceneText} · 共 ${filteredTrees.length} 组词簇（${wordCountInFiltered} 词）`;
-
+  const ch00Box = document.getElementById("view-ch00-container");
   const treeBox = document.getElementById("view-tree-wrapper");
   const focusBox = document.getElementById("view-focus-container");
   const emptyBox = document.getElementById("empty-state-box");
+  const summaryEl = document.getElementById("filter-summary-line");
+  const headingEl = document.getElementById("canvas-scene-heading");
+
+  if (appState.activeSceneId === "Ch00") {
+    if (summaryEl) summaryEl.textContent = "Ch00 · 36 个常用词缀";
+    if (headingEl) headingEl.textContent = typeof t === "function" ? t("header.chapter.ch00Sub") : "36 个常用前缀与词性后缀";
+    if (ch00Box) ch00Box.classList.remove("hidden");
+    if (treeBox) treeBox.classList.add("hidden");
+    if (focusBox) focusBox.classList.add("hidden");
+    if (emptyBox) emptyBox.classList.add("hidden");
+    renderCh00AffixView();
+    syncDynamicIslandLayout();
+    renderEngineeringDock(telemetry);
+    syncPopoverDom();
+    return;
+  }
+
+  if (ch00Box) ch00Box.classList.add("hidden");
+
+  const filteredTrees = getFilteredTrees();
+  const activeSceneMeta = (window.SCENE_CHAPTERS_META || []).find(s => s.id === appState.activeSceneId);
+  const wordCountInFiltered = filteredTrees.reduce((acc, tr) => acc + tr.words.length, 0);
+
+  if (activeSceneMeta) {
+    const cleanSceneName = activeSceneMeta.title.replace(/^Ch\d+｜/, "");
+    if (headingEl) headingEl.textContent = cleanSceneName;
+    if (summaryEl) summaryEl.textContent = `${activeSceneMeta.code} · ${filteredTrees.length} 组 · ${wordCountInFiltered} 词`;
+  } else {
+    if (headingEl) headingEl.textContent = typeof t === "function" ? t("header.chapter.allTitle") : "全部章节";
+    if (summaryEl) summaryEl.textContent = `12 章合计 · ${filteredTrees.length} 组 · ${wordCountInFiltered} 词`;
+  }
 
   if (filteredTrees.length === 0) {
-    treeBox.classList.add("hidden");
-    focusBox.classList.add("hidden");
-    emptyBox.classList.remove("hidden");
+    if (treeBox) treeBox.classList.add("hidden");
+    if (focusBox) focusBox.classList.add("hidden");
+    if (emptyBox) emptyBox.classList.remove("hidden");
   } else {
-    emptyBox.classList.add("hidden");
+    if (emptyBox) emptyBox.classList.add("hidden");
     if (appState.viewMode === "TREE") {
-      focusBox.classList.add("hidden");
-      treeBox.classList.remove("hidden");
+      if (focusBox) focusBox.classList.add("hidden");
+      if (treeBox) treeBox.classList.remove("hidden");
       renderTreeCardsView(filteredTrees);
     } else {
-      treeBox.classList.add("hidden");
-      focusBox.classList.remove("hidden");
+      if (treeBox) treeBox.classList.add("hidden");
+      if (focusBox) focusBox.classList.remove("hidden");
       renderFocusCardView();
     }
   }
 
+  syncDynamicIslandLayout();
   renderEngineeringDock(telemetry);
+  syncPopoverDom();
 }
 
 /* ============================================================================
-   6. EVENT HANDLERS & DELEGATED LISTENERS
+   EVENT HANDLERS & DELEGATED WORKSPACE / KEYBOARD LISTENERS
    ============================================================================ */
 
 function resolveIsDarkTheme(mode) {
@@ -1297,42 +1577,39 @@ function applyEffectiveTheme(mode) {
   }
 }
 
-function handleThemeModeChange(event) {
-  const val = event && event.target ? event.target.value : "system";
+function setThemeMode(val) {
   if (!["light", "dark", "system"].includes(val)) return;
   appState.themeMode = val;
-  try {
-    localStorage.setItem(STORAGE_THEME_KEY, val);
-  } catch (_) {}
+  try { localStorage.setItem(STORAGE_THEME_KEY, val); } catch (_) {}
   applyEffectiveTheme(val);
   if (typeof playSynthSfx === "function") playSynthSfx("click");
-  const labelMap = {
-    light: typeof t === "function" ? t("header.theme.light") : "明亮",
-    dark: typeof t === "function" ? t("header.theme.dark") : "黑暗",
-    system: typeof t === "function" ? t("header.theme.system") : "系统"
-  };
-  showToast(`🌓 色调已切为：${labelMap[val]}`);
   renderAll();
 }
 
-function handleDeckSelectChange(event) {
-  appState.activeDeckId = event.target.value;
+function selectDeckById(deckId) {
+  if (!MAHAVIVO_SOURCES[deckId]) return;
+  appState.activeDeckId = deckId;
   appState.deltaOnly = false;
+  if (!appState.popover.pinned) appState.popover.activeId = null;
   saveSharedLedger();
   recompileActiveDeck();
+  if (typeof playSynthSfx === "function") playSynthSfx("click");
   renderAll();
 }
 
 function toggleDeltaOnly() {
   appState.deltaOnly = !appState.deltaOnly;
   recompileActiveDeck();
+  if (typeof playSynthSfx === "function") playSynthSfx("click");
   renderAll();
 }
 
 function setActiveScene(sceneId) {
   appState.activeSceneId = sceneId;
   appState.treePageLimit = typeof getRule === "function" ? getRule("workspace.treePageSize", 48) : 48;
+  if (!appState.popover.pinned) appState.popover.activeId = null;
   syncFocusCursor();
+  if (typeof playSynthSfx === "function") playSynthSfx("click");
   renderAll();
 }
 
@@ -1350,16 +1627,24 @@ function setTreeKindFilter(kind) {
   renderAll();
 }
 
+function setWorkspaceLayout(layoutKey) {
+  if (layoutKey === "FOCUS") {
+    if (appState.activeSceneId === "Ch00") appState.activeSceneId = "Ch01";
+    appState.viewMode = "FOCUS";
+    syncFocusCursor();
+  } else {
+    appState.viewMode = "TREE";
+    appState.columns = layoutKey === "DOUBLE" ? 2 : 1;
+    saveSharedLedger();
+  }
+  if (typeof playSynthSfx === "function") playSynthSfx("click");
+  renderAll();
+}
+
 function resetFilters() {
   appState.statusFilter = "ALL";
   appState.treeKindFilter = "ALL";
   appState.treePageLimit = typeof getRule === "function" ? getRule("workspace.treePageSize", 48) : 48;
-  renderAll();
-}
-
-function setViewMode(mode) {
-  appState.viewMode = mode;
-  syncFocusCursor();
   renderAll();
 }
 
@@ -1376,37 +1661,24 @@ function toggleWordPeek(wordLower) {
   renderAll();
 }
 
-function toggleTreeCollapse(treeId) {
-  if (appState.collapsedTreeIds.has(treeId)) appState.collapsedTreeIds.delete(treeId);
-  else appState.collapsedTreeIds.add(treeId);
-  renderAll();
-}
-
 function loadMoreTrees() {
   const step = typeof getRule === "function" ? getRule("workspace.treePageSize", 48) : 48;
   appState.treePageLimit += step;
   renderAll();
 }
 
-function toggleBasketDrawer() {
-  appState.basketDrawerOpen = !appState.basketDrawerOpen;
-  renderAll();
-}
-
-function toggleAffixDrawer() {
-  appState.affixDrawerOpen = !appState.affixDrawerOpen;
-  renderAll();
-}
-
 function copyBasketPrompt() {
-  const gMin = typeof getRule === "function" ? getRule("basket.gateMin", 12) : 12;
-  const gMax = Math.max(gMin, typeof getRule === "function" ? getRule("basket.gateMax", 15) : 15);
   const chatTag = typeof getRule === "function" ? getRule("chat.promptShorthand", "@gmw") : "@gmw";
-  copyTextSafe(buildBasketChatPrompt(), `📋 已复制 ${gMin}–${gMax} 词 ${chatTag} 陪聊口令`);
+  copyTextSafe(buildBasketChatPrompt(), `已复制 ${appState.basketWords.length} 词 ${chatTag} 口令`);
 }
 
 function toggleFocusReveal() {
   appState.focusRevealed = !appState.focusRevealed;
+  if (appState.focusRevealed && appState.soundEnabled) {
+    const q = getFlatFocusQueue();
+    const cur = q[appState.focusQueueIndex]?.wordObj;
+    if (cur) speakEnglishWord(cur.word);
+  }
   renderAll();
 }
 
@@ -1423,20 +1695,14 @@ function setActiveDockTab(tab) {
   renderAll();
 }
 
-function scrollToMahavivoDock() {
-  appState.activeDockTab = "mahavivo";
-  renderAll();
-  document.getElementById("engineering-dock").scrollIntoView({ behavior: "smooth" });
-}
-
 function copySaveKey() {
   const sortedWords = appState.compiled ? appState.compiled.sortedWords : [];
   const key = encodeDeckSaveKey(appState.activeDeckId, sortedWords, appState.ledger);
-  copyTextSafe(key, "🔑 存档码已复制");
+  copyTextSafe(key, "存档码已复制");
 }
 
 function importSaveKeyFromInput() {
-  const raw = document.getElementById("save-key-input").value;
+  const raw = document.getElementById("save-key-input")?.value || "";
   try {
     const { deckId, count, states } = decodeDeckSaveKey(raw);
     if (MAHAVIVO_SOURCES[deckId] && deckId !== appState.activeDeckId) {
@@ -1446,7 +1712,7 @@ function importSaveKeyFromInput() {
     }
     const words = appState.compiled ? appState.compiled.sortedWords : [];
     if (words.length !== count) {
-      throw new Error(`存档码包含 ${count} 词，而当前词库为 ${words.length} 词（请先切换或同步对应词表）`);
+      throw new Error(`存档码为 ${count} 词，当前词库为 ${words.length} 词`);
     }
     for (let i = 0; i < count; i++) {
       const wKey = words[i].wordLower;
@@ -1455,45 +1721,42 @@ function importSaveKeyFromInput() {
     }
     saveSharedLedger();
     renderAll();
-    showToast("✅ 存档码已恢复");
+    showToast("进度已恢复");
   } catch (err) {
-    showToast(`❌ 导入失败：${err.message}`, "error");
+    showToast(`恢复失败：${err.message}`, "error");
   }
 }
 
 function handleResetProgressClick() {
   const btn = document.getElementById("btn-reset-progress");
-  const idleLabel = typeof t === "function" ? t("dock.save.resetBtn") : "重置当前词包";
-  const confirmLabel = typeof t === "function" ? t("dock.save.resetConfirmBtn") : "确认清空当前词包？再点一次";
+  const idleLabel = typeof t === "function" ? t("dock.save.resetBtn") : "清空进度";
+  const confirmLabel = typeof t === "function" ? t("dock.save.resetConfirmBtn") : "再点一次确认清空";
   if (!appState.resetConfirmArmed) {
     appState.resetConfirmArmed = true;
-    btn.textContent = confirmLabel;
-    btn.className = "btn-tactile px-3.5 py-2 rounded text-xs font-semibold bg-red-600 text-white border border-red-700 whitespace-nowrap";
+    if (btn) btn.textContent = confirmLabel;
     clearTimeout(appState.resetTimerId);
     appState.resetTimerId = setTimeout(() => {
       appState.resetConfirmArmed = false;
-      btn.textContent = idleLabel;
-      btn.className = "btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-red-300 text-red-700 hover:bg-red-50 whitespace-nowrap";
+      if (btn) btn.textContent = idleLabel;
     }, 3000);
     return;
   }
   clearTimeout(appState.resetTimerId);
   appState.resetConfirmArmed = false;
-  btn.textContent = idleLabel;
-  btn.className = "btn-tactile px-3.5 py-2 rounded text-xs font-medium bg-white border border-red-300 text-red-700 hover:bg-red-50 whitespace-nowrap";
+  if (btn) btn.textContent = idleLabel;
 
   (appState.compiled?.sortedWords || []).forEach(w => {
     delete appState.ledger[w.wordLower];
   });
   saveSharedLedger();
   renderAll();
-  showToast("当前词包进度已清空");
+  showToast("当前词库进度已清空");
 }
 
 function copyDiagnosticPayload() {
   const telemetry = computeTelemetry();
   const saveKey = encodeDeckSaveKey(appState.activeDeckId, appState.compiled?.sortedWords || [], appState.ledger);
-  copyTextSafe(buildFullDiagnosticMarkdown(telemetry, saveKey), "📋 Markdown 汇总已复制");
+  copyTextSafe(buildFullDiagnosticMarkdown(telemetry, saveKey), "已复制词单文本");
 }
 
 function downloadDiagnosticMarkdown() {
@@ -1504,12 +1767,12 @@ function downloadDiagnosticMarkdown() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `triage_${appState.activeDeckId}_report.md`;
+  a.download = `couscous_${appState.activeDeckId}_notes.md`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("💾 Markdown 文件已下载");
+  showToast("已下载 .md 文件");
 }
 
 async function handleMahavivoFilesUpload(event) {
@@ -1520,7 +1783,7 @@ async function handleMahavivoFilesUpload(event) {
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     if (f.size > MAX_UPLOAD_BYTES) {
-      showToast(`❌ 文件「${f.name}」超过 10 MB 上限，已跳过`, "error");
+      showToast(`${f.name} 超过 10 MB，已跳过`, "error");
       continue;
     }
     const buf = await f.arrayBuffer();
@@ -1539,7 +1802,7 @@ async function handleMahavivoFilesUpload(event) {
       appState.rawDecks[targetKey] = parsed;
       await idbSetText(targetKey, text);
       appState.activeDeckId = targetKey;
-      importedSummary.push(`${targetKey.toUpperCase()}(${parsed.length}词)`);
+      importedSummary.push(`${targetKey.toUpperCase()}(${parsed.length})`);
     }
   }
 
@@ -1550,84 +1813,263 @@ async function handleMahavivoFilesUpload(event) {
     recompileActiveDeck();
     saveSharedLedger();
     renderAll();
-    showToast(`📂 已导入词表：${importedSummary.join("、")}`);
+    showToast(`已导入：${importedSummary.join("、")}`);
   } else if (files.every(f => f.size <= MAX_UPLOAD_BYTES)) {
-    showToast("❌ 未从所选文件中识别出有效英文词条", "error");
+    showToast("未识别出有效词条", "error");
   }
 }
 
-// Unified workspace event delegation (handles o'clock & apostrophe stems safely!)
+/* ============================================================================
+   UNIFIED EVENT DELEGATION & HOVER / KEYBOARD LISTENERS
+   ============================================================================ */
+
 if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => {
     const actionEl = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
-    if (!actionEl) return;
-    const action = actionEl.getAttribute("data-action");
+    if (actionEl) {
+      const action = actionEl.getAttribute("data-action");
+      if (action === "speak-word") {
+        e.stopPropagation();
+        speakEnglishWord(actionEl.getAttribute("data-word") || "", e);
+      } else if (action === "word-state") {
+        e.stopPropagation();
+        setSingleWordState(
+          actionEl.getAttribute("data-word") || "",
+          parseInt(actionEl.getAttribute("data-state") || "1", 10),
+          false
+        );
+      } else if (action === "focus-state") {
+        setSingleWordState(
+          actionEl.getAttribute("data-word") || "",
+          parseInt(actionEl.getAttribute("data-state") || "1", 10),
+          true
+        );
+      } else if (action === "focus-prev") {
+        stepFocusQueue(-1, false);
+      } else if (action === "focus-next") {
+        stepFocusQueue(1, false);
+      } else if (action === "focus-reveal") {
+        if (e.target && e.target.closest && e.target.closest("[data-action='speak-word']")) return;
+        toggleFocusReveal();
+      } else if (action === "clear-scar") {
+        clearSingleWordScar(actionEl.getAttribute("data-word") || "", e);
+      } else if (action === "peek-word") {
+        if (!appState.blindMeaningMode) return;
+        e.stopPropagation();
+        toggleWordPeek(actionEl.getAttribute("data-word") || "");
+      } else if (action === "tree-safe") {
+        toggleWholeTreeSafe(actionEl.getAttribute("data-tree-id") || "");
+      } else if (action === "ety-pin") {
+        e.stopPropagation();
+        const tId = actionEl.getAttribute("data-tree-id") || "";
+        if (appState.etymology.activeTreeId === tId && appState.etymology.pinned) {
+          appState.etymology.activeTreeId = null;
+          appState.etymology.pinned = false;
+        } else {
+          appState.etymology.activeTreeId = tId;
+          appState.etymology.pinned = true;
+        }
+        if (typeof playSynthSfx === "function") playSynthSfx("click");
+        renderAll();
+      } else if (action === "select-deck") {
+        selectDeckById(actionEl.getAttribute("data-deck-id") || "cet4");
+      } else if (action === "select-scene") {
+        setActiveScene(actionEl.getAttribute("data-scene-id") || "Ch01");
+      } else if (action === "set-status-filter") {
+        setStatusFilter(actionEl.getAttribute("data-filter") || "ALL");
+      } else if (action === "set-kind-filter") {
+        setTreeKindFilter(actionEl.getAttribute("data-kind") || "ALL");
+      } else if (action === "set-layout") {
+        setWorkspaceLayout(actionEl.getAttribute("data-layout") || "SINGLE");
+      } else if (action === "toggle-blind") {
+        toggleBlindMeaningMode();
+      } else if (action === "toggle-boss") {
+        toggleTreeBossGuard();
+      } else if (action === "toggle-sound") {
+        toggleSoundEnabled();
+      } else if (action === "set-theme") {
+        setThemeMode(actionEl.getAttribute("data-theme-val") || "system");
+      } else if (action === "dock-tab") {
+        setActiveDockTab(actionEl.getAttribute("data-tab") || "save");
+      } else if (action === "copy-save-key") {
+        copySaveKey();
+      } else if (action === "import-save-key") {
+        importSaveKeyFromInput();
+      } else if (action === "reset-progress") {
+        handleResetProgressClick();
+      } else if (action === "download-md") {
+        downloadDiagnosticMarkdown();
+      } else if (action === "copy-md") {
+        copyDiagnosticPayload();
+      } else if (action === "sync-online") {
+        syncAllMahavivoWordlists(true);
+      } else if (action === "load-more-trees") {
+        loadMoreTrees();
+      } else if (action === "reset-filters") {
+        resetFilters();
+      } else if (action === "draw-basket") {
+        e.stopPropagation();
+        drawSmartDailyBasket();
+      } else if (action === "verify-basket") {
+        e.stopPropagation();
+        quickLaunchBasketGatekeeper();
+      } else if (action === "copy-basket-prompt") {
+        e.stopPropagation();
+        copyBasketPrompt();
+      } else if (action === "basket-all-safe") {
+        e.stopPropagation();
+        completeDailyBasketBatch();
+      } else if (action === "basket-clear") {
+        e.stopPropagation();
+        clearDailyBasket();
+      } else if (action === "basket-remove") {
+        e.stopPropagation();
+        removeWordFromBasket(actionEl.getAttribute("data-word") || "");
+      }
+      return;
+    }
 
-    if (action === "speak-word") {
-      speakEnglishWord(actionEl.getAttribute("data-word") || "", e);
-    } else if (action === "word-state") {
-      setSingleWordState(
-        actionEl.getAttribute("data-word") || "",
-        parseInt(actionEl.getAttribute("data-state") || "1", 10),
-        false
-      );
-    } else if (action === "focus-state") {
-      setSingleWordState(
-        actionEl.getAttribute("data-word") || "",
-        parseInt(actionEl.getAttribute("data-state") || "1", 10),
-        true
-      );
-    } else if (action === "clear-scar") {
-      clearSingleWordScar(actionEl.getAttribute("data-word") || "", e);
-    } else if (action === "peek-word") {
-      toggleWordPeek(actionEl.getAttribute("data-word") || "");
-    } else if (action === "tree-safe") {
-      toggleWholeTreeSafe(actionEl.getAttribute("data-tree-id") || "");
-    } else if (action === "tree-basket") {
-      addTreeIssuesToBasket(actionEl.getAttribute("data-tree-id") || "");
-    } else if (action === "tree-collapse") {
-      toggleTreeCollapse(actionEl.getAttribute("data-tree-id") || "");
-    } else if (action === "basket-remove") {
-      removeWordFromBasket(actionEl.getAttribute("data-word") || "");
-    } else if (action === "select-scene") {
-      setActiveScene(actionEl.getAttribute("data-scene-id") || "Ch01");
-    } else if (action === "focus-reveal") {
-      // Ignore clicks directly on the speaker button inside focus-reveal
-      if (e.target && e.target.closest && e.target.closest("[data-action='speak-word']")) return;
-      toggleFocusReveal();
+    // Touch tap on word row toggles seamless 3-state micro-capsule
+    const rowEl = e.target && e.target.closest ? e.target.closest("[data-word-row]") : null;
+    if (rowEl) {
+      const wKey = rowEl.getAttribute("data-word-row");
+      appState.expandedTouchWord = appState.expandedTouchWord === wKey ? null : wKey;
+      const allExpanded = document.querySelectorAll('[data-word-row][data-row-expanded="true"]');
+      for (let i = 0; i < allExpanded.length; i++) {
+        if (allExpanded[i] !== rowEl) allExpanded[i].setAttribute("data-row-expanded", "false");
+      }
+      rowEl.setAttribute("data-row-expanded", appState.expandedTouchWord === wKey ? "true" : "false");
+      return;
+    }
+
+    // Outside click dismisses pinned popovers / etymology / island tray
+    if (appState.popover.activeId) {
+      const wrap = document.getElementById(`wrap-pop-${appState.popover.activeId}`);
+      if (wrap && wrap.contains && !wrap.contains(e.target)) {
+        appState.popover.activeId = null;
+        appState.popover.pinned = false;
+        syncPopoverDom();
+      }
+    }
+    if (appState.etymology.pinned && !(e.target && e.target.closest && e.target.closest("[data-ety-wrap]"))) {
+      appState.etymology.activeTreeId = null;
+      appState.etymology.pinned = false;
+      renderAll();
+    }
+    if (!(typeof gkState !== "undefined" && gkState.open) && appState.basketDrawerOpen && !(e.target && e.target.closest && e.target.closest("#island-wrap"))) {
+      appState.basketDrawerOpen = false;
+      appState.islandHovered = false;
+      syncDynamicIslandLayout();
     }
   });
+
+  // Delegated pointer hover tracking for word rows & etymology cards (zero per-row listeners!)
+  if (document.addEventListener) {
+    document.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch") return;
+      const row = e.target && e.target.closest ? e.target.closest("[data-word-row]") : null;
+      if (row) {
+        appState.hoveredWordLower = row.getAttribute("data-word-row");
+        appState.hoveredWordRaw = row.getAttribute("data-raw-word") || appState.hoveredWordLower;
+      }
+      const etyWrap = e.target && e.target.closest ? e.target.closest("[data-ety-wrap]") : null;
+      if (etyWrap && !appState.etymology.pinned) {
+        const tId = etyWrap.getAttribute("data-ety-wrap");
+        if (appState.etymology.activeTreeId !== tId) {
+          if (appState.etymology.activeTreeId) {
+            const prevPop = document.querySelector(`[data-ety-pop="${appState.etymology.activeTreeId}"]`);
+            if (prevPop) prevPop.setAttribute("data-visible", "false");
+          }
+          appState.etymology.activeTreeId = tId;
+          const pop = etyWrap.querySelector("[data-ety-pop]");
+          if (pop) pop.setAttribute("data-visible", "true");
+        }
+      }
+    });
+
+    document.addEventListener("pointerout", (e) => {
+      if (e.pointerType === "touch") return;
+      const row = e.target && e.target.closest ? e.target.closest("[data-word-row]") : null;
+      if (row && (!e.relatedTarget || !row.contains(e.relatedTarget))) {
+        if (appState.hoveredWordLower === row.getAttribute("data-word-row")) {
+          appState.hoveredWordLower = null;
+          appState.hoveredWordRaw = null;
+        }
+      }
+      const etyWrap = e.target && e.target.closest ? e.target.closest("[data-ety-wrap]") : null;
+      if (etyWrap && !appState.etymology.pinned && (!e.relatedTarget || !etyWrap.contains(e.relatedTarget))) {
+        const tId = etyWrap.getAttribute("data-ety-wrap");
+        if (appState.etymology.activeTreeId === tId) {
+          appState.etymology.activeTreeId = null;
+          const pop = etyWrap.querySelector("[data-ety-pop]");
+          if (pop) pop.setAttribute("data-visible", "false");
+        }
+      }
+    });
+  }
 }
 
 window.addEventListener("keydown", (e) => {
   if (typeof gkState !== "undefined" && gkState.open) return;
+
+  if (e.key === "Escape") {
+    let closed = false;
+    if (appState.popover.activeId) {
+      appState.popover.activeId = null;
+      appState.popover.pinned = false;
+      syncPopoverDom();
+      closed = true;
+    }
+    if (appState.etymology.activeTreeId) {
+      appState.etymology.activeTreeId = null;
+      appState.etymology.pinned = false;
+      renderAll();
+      closed = true;
+    }
+    if (appState.basketDrawerOpen || appState.islandHovered) {
+      appState.basketDrawerOpen = false;
+      appState.islandHovered = false;
+      syncDynamicIslandLayout();
+      closed = true;
+    }
+    if (closed && typeof playSynthSfx === "function") playSynthSfx("click");
+    return;
+  }
+
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (appState.viewMode !== "FOCUS") return;
 
-  const q = getFlatFocusQueue();
-  if (q.length === 0) return;
-  const curWord = q[appState.focusQueueIndex]?.wordObj;
-  if (!curWord) return;
+  if (appState.viewMode === "FOCUS" && appState.activeSceneId !== "Ch00") {
+    const q = getFlatFocusQueue();
+    if (q.length === 0) return;
+    const curWord = q[appState.focusQueueIndex]?.wordObj;
+    if (!curWord) return;
 
-  if (e.code === "Space") {
-    e.preventDefault();
-    toggleFocusReveal();
-  } else if (e.key === "1") {
-    e.preventDefault();
-    setSingleWordState(curWord.wordLower, 1, true);
-  } else if (e.key === "2") {
-    e.preventDefault();
-    setSingleWordState(curWord.wordLower, 2, true);
-  } else if (e.key === "3") {
-    e.preventDefault();
-    setSingleWordState(curWord.wordLower, 3, true);
-  } else if (e.key === "ArrowLeft") {
-    e.preventDefault();
-    stepFocusQueue(-1, false);
-  } else if (e.key === "ArrowRight") {
-    e.preventDefault();
-    stepFocusQueue(1, false);
+    if (e.code === "Space") {
+      e.preventDefault();
+      toggleFocusReveal();
+    } else if (e.key === "1" || e.key === "2" || e.key === "3") {
+      e.preventDefault();
+      setSingleWordState(curWord.wordLower, parseInt(e.key, 10), true);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stepFocusQueue(-1, false);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      stepFocusQueue(1, false);
+    }
+    return;
+  }
+
+  // Hovered Word Row Shortcuts: 1 (Safe) / 2 (Hazy) / 3 (Gap + auto-basket) / Space (human pronunciation)
+  if (appState.viewMode === "TREE" && appState.hoveredWordLower) {
+    if (e.key === "1" || e.key === "2" || e.key === "3") {
+      e.preventDefault();
+      setSingleWordState(appState.hoveredWordLower, parseInt(e.key, 10), false);
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      speakEnglishWord(appState.hoveredWordRaw || appState.hoveredWordLower);
+    }
   }
 });
 
@@ -1643,6 +2085,18 @@ window.addEventListener("DOMContentLoaded", () => {
       else if (typeof mq.addListener === "function") mq.addListener(onSchemeChange);
     }
   } catch (_) {}
+
+  const deltaBtn = document.getElementById("btn-delta-toggle");
+  if (deltaBtn && deltaBtn.addEventListener) {
+    deltaBtn.addEventListener("click", toggleDeltaOnly);
+  }
+  const uploadInp = document.getElementById("inp-mahavivo-upload");
+  if (uploadInp && uploadInp.addEventListener) {
+    uploadInp.addEventListener("change", handleMahavivoFilesUpload);
+  }
+
+  setupHoverPinPopovers();
+  setupDynamicIslandEvents();
   if (typeof applyDeclarativeCopy === "function") applyDeclarativeCopy();
   initSeedDecks();
   renderAll();
